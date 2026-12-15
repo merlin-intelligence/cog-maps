@@ -81,8 +81,10 @@ def run_query(oxigraph_url: str, query: str) -> tuple[str, dict | str]:
 
 def list_graphs(oxigraph_url: str) -> list[str]:
     """Distinct named graph URIs currently in the store."""
+    # `GRAPH ?g {}` reads Oxigraph's named-graph index directly instead of
+    # scanning every triple across all graphs (including large seed ontologies).
     kind, payload = run_query(
-        oxigraph_url, "SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } } ORDER BY ?g"
+        oxigraph_url, "SELECT ?g WHERE { GRAPH ?g {} } ORDER BY ?g"
     )
     if kind != "table":
         raise SparqlError("Unexpected response listing graphs.")

@@ -25,6 +25,12 @@ from cogmaps.ui.auth import (
 from cogmaps.ui.components import empty_state, render_sidebar, section_header
 from cogmaps.ui.styles import apply_global_styles
 
+@st.cache_data(ttl=120, show_spinner=False)
+def _load_collection_documents(qdrant_host: str, qdrant_port: int, collection: str, max_docs: int):
+    """Cached document reconstruction so interacting with charts/sliders doesn't re-scroll Qdrant."""
+    return QdrantStore(qdrant_host, qdrant_port).all_documents(collection, max_documents=max_docs)
+
+
 apply_global_styles()
 if not check_password():
     st.stop()
@@ -49,7 +55,9 @@ collection_name = st.selectbox("collection", col_labels)
 qdrant_col = col_map[collection_name]
 
 with st.spinner("reconstructing documents from chunks…"):
-    records, total_documents = store.all_documents(qdrant_col, max_documents=max_analysis_documents())
+    records, total_documents = _load_collection_documents(
+        sb.qdrant_host, sb.qdrant_port, qdrant_col, max_analysis_documents()
+    )
 
 if not records:
     empty_state("💨", "This collection is empty.")

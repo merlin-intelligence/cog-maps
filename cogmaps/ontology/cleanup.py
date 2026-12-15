@@ -42,20 +42,24 @@ from cogmaps.ontology.seeds import SEED_GRAPH_PREFIX
 from cogmaps.qdrant.store import QdrantStore
 
 
-def ontology_ids_for(collection: str) -> list[str]:
-    """The collection's ontologies currently in Oxigraph, the default one first.
+def list_all_graphs() -> list[str]:
+    """Named graph URIs in Oxigraph, or an empty list when Oxigraph is unreachable.
 
-    Returns an empty list (rather than raising) when Oxigraph is unreachable —
-    ontology cleanup is a secondary concern on this page; a Qdrant-only
-    Manage page must keep working when Oxigraph happens to be down.
+    Returns an empty list (rather than raising) so Qdrant-only views keep working
+    when Oxigraph happens to be down.
     """
     url = cfg_oxigraph_url()
     if not is_reachable(url):
         return []
     try:
-        return collection_ontology_ids(collection, list_graphs(url))
+        return list_graphs(url)
     except Exception:  # noqa: BLE001
         return []
+
+
+def ontology_ids_for(collection: str) -> list[str]:
+    """The collection's ontologies currently in Oxigraph, the default one first."""
+    return collection_ontology_ids(collection, list_all_graphs())
 
 
 def delete_ontology(collection: str, ontology_id: str, qdrant_host: str, qdrant_port: int) -> list[str]:
@@ -120,14 +124,7 @@ def list_seed_ids() -> list[str]:
     one Qdrant collection. Returns an empty list (rather than raising) when
     Oxigraph is unreachable, same reasoning as :func:`ontology_ids_for`.
     """
-    url = cfg_oxigraph_url()
-    if not is_reachable(url):
-        return []
-    try:
-        graphs = list_graphs(url)
-    except Exception:  # noqa: BLE001
-        return []
-    return sorted(g[len(SEED_GRAPH_PREFIX):] for g in graphs if g.startswith(SEED_GRAPH_PREFIX))
+    return sorted(g[len(SEED_GRAPH_PREFIX):] for g in list_all_graphs() if g.startswith(SEED_GRAPH_PREFIX))
 
 
 def delete_seed(seed_id: str, qdrant_host: str, qdrant_port: int) -> list[str]:

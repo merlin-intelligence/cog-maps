@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -11,13 +12,12 @@ import streamlit as st
 
 from cogmaps.config import (
     ONTOLOGY_TOOLCALL_MODELS,
-    TEMP_GRAPH_OUTPUTS,
     domain_discovery_model,
     model_provider,
     oxigraph_url,
 )
 from cogmaps.core.llm_impacts import LLMCallImpact, record_llm_impacts
-from cogmaps.ontology.cleanup import ontology_ids_for
+from cogmaps.ontology.cleanup import list_all_graphs
 from cogmaps.ontology.domain_discovery import (
     discover_domain,
     load_blueprint,
@@ -37,6 +37,7 @@ from cogmaps.ontology.editing_agent import ask as edit_ask
 from cogmaps.ontology.graph import build_pyvis_html
 from cogmaps.ontology.olaf_config import (
     alignment_path_for,
+    collection_ontology_ids,
     export_oxigraph_ontology_ttl,
     has_ontology_content,
     list_backups,
@@ -55,7 +56,7 @@ from cogmaps.ontology.runner import (
     chunk_collections_for,
     final_export,
 )
-from cogmaps.ontology.seeds import list_seeds
+from cogmaps.ontology.seeds import SEED_GRAPH_PREFIX
 from cogmaps.qdrant.store import QdrantStore
 from cogmaps.ui.auth import check_password, is_admin, list_visible_collections
 from cogmaps.ui.components import (
@@ -88,9 +89,25 @@ def _oxigraph_ttl(ontology_id: str, url: str) -> str | None:
 
 
 @st.cache_data(ttl=15, show_spinner=False)
-def _oxigraph_ontology_ids(collection: str) -> list[str]:
-    """The collection's ontologies in Oxigraph, cached like :func:`_oxigraph_ttl`."""
-    return ontology_ids_for(collection)
+def _oxigraph_graphs() -> list[str]:
+    """All named graphs in Oxigraph, fetched once and shared across collection lookups."""
+    return list_all_graphs()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _collection_filenames(qdrant_host: str, qdrant_port: int, collection: str) -> list[str]:
+    """Distinct filenames in a Qdrant collection, cached so reruns don't re-scroll every chunk."""
+    return sorted(QdrantStore(qdrant_host, qdrant_port).existing_filenames(collection))
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def _pyvis_graph_html(ttl: str, show_inferred: bool) -> str:
+    """Render ``ttl`` with :func:`build_pyvis_html`, cached while the Turtle is unchanged."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        path = os.path.join(tmp_dir, "graph.html")
+        build_pyvis_html(ttl, path, show_inferred=show_inferred)
+        with open(path, encoding="utf-8") as f:
+            return f.read()
 
 
 def _show_results() -> None:
@@ -100,7 +117,7 @@ def _show_results() -> None:
     redraw the fragment — not the results section below it.
     """
     _oxigraph_ttl.clear()
-    _oxigraph_ontology_ids.clear()
+    _oxigraph_graphs.clear()
     st.rerun(scope="app")
 
 
@@ -147,9 +164,10 @@ qdrant_col = col_map[collection_name]
 _default_ontology_id = sanitize_ontology_id(qdrant_col)
 _NEW_ONTOLOGY = "+ new ontology"
 _ontology_key = f"ontology_{qdrant_col}"
+_graphs = _oxigraph_graphs()
 _ontology_ids = list(dict.fromkeys([
     _default_ontology_id,
-    *_oxigraph_ontology_ids(qdrant_col),
+    *collection_ontology_ids(qdrant_col, _graphs),
     # also those of builds not exported yet (running, or failed before their first concept)
     *ontology_job_store().ontology_ids_for(qdrant_col),
 ]))
@@ -201,9 +219,9 @@ st.caption(f"ontology id: `{ontology_id}`" + (" — repeated builds on this onto
 
 # The ontologies that can be merged: those of every collection the user can see → their collection.
 _collection_labels = {qname: label for label, qname in _visible}
-_source_ontologies = {oid: qname for _, qname in _visible for oid in _oxigraph_ontology_ids(qname)}
+_source_ontologies = {oid: qname for _, qname in _visible for oid in collection_ontology_ids(qname, _graphs)}
 
-filenames = sorted(store.existing_filenames(qdrant_col))
+filenames = _collection_filenames(sb.qdrant_host, sb.qdrant_port, qdrant_col)
 
 # ── Job helpers ───────────────────────────────────────────────────────
 
@@ -528,11 +546,9 @@ def _render_build() -> None:
                  "processed in a previous build are skipped automatically.",
         )
         model = st.selectbox("model (tool-calling)", ONTOLOGY_TOOLCALL_MODELS)
-        try:
-            available_seeds = [s.seed_id for s in list_seeds()]
-        except Exception as e:  # noqa: BLE001
-            available_seeds = []
-            st.warning(f"Could not list the seed ontologies: {e}")
+        available_seeds = sorted(
+            g[len(SEED_GRAPH_PREFIX):] for g in _graphs if g.startswith(SEED_GRAPH_PREFIX)
+        )
         if available_seeds:
             last_seeds = build_seed_ids(ontology_job_store(), qdrant_col, ontology_id)
             selected_seeds = st.multiselect(
@@ -1060,17 +1076,12 @@ if ttl:
         )
 
     with tab_graph:
-        graph_dir = os.path.join(str(TEMP_GRAPH_OUTPUTS), "ontology")
-        os.makedirs(graph_dir, exist_ok=True)
-        graph_html_path = os.path.join(graph_dir, f"{ontology_id}.html")
         show_inferred = st.toggle(
             "show inferences", value=True,
             help="Relations materialized by the reasoning step, drawn dotted.",
         )
         try:
-            build_pyvis_html(ttl, graph_html_path, show_inferred=show_inferred)
-            with open(graph_html_path, encoding="utf-8") as f:
-                st.components.v1.html(f.read(), height=850, scrolling=True)
+            st.components.v1.html(_pyvis_graph_html(ttl, show_inferred), height=850, scrolling=True)
         except Exception as e:  # noqa: BLE001
             st.error(f"Could not render the graph view: {e}")
 else:

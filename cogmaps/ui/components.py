@@ -90,6 +90,12 @@ def ontology_job_store() -> OntologyJobStore:
     return OntologyJobStore(os.path.join("user_data", "jobs.db"))
 
 
+@st.cache_data(ttl=10, show_spinner=False)
+def _qdrant_reachable(host: str, port: int) -> bool:
+    """Cached Qdrant reachability check so every page click doesn't open a fresh TCP probe."""
+    return QdrantStore.is_reachable(host, port)
+
+
 def _detect_devices() -> list[str]:
     devices = ["cpu"]
     if torch.cuda.is_available():
@@ -235,7 +241,7 @@ def render_sidebar() -> SidebarState:
             port = qdrant_port()
             st.caption(f"qdrant: `{host}:{port}`")
 
-        is_connected = QdrantStore.is_reachable(host, port)
+        is_connected = _qdrant_reachable(host, int(port))
         cls, txt = ("online", "qdrant online") if is_connected else ("offline", "qdrant offline")
         st.markdown(f'<div class="status-pill {cls}">{txt}</div>', unsafe_allow_html=True)
 

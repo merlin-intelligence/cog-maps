@@ -11,11 +11,11 @@ from cogmaps.ontology.cleanup import (
     delete_ontologies_for_collection,
     delete_ontology,
     delete_seed,
-    list_seed_ids,
-    ontology_ids_for,
+    list_all_graphs,
 )
 from cogmaps.ontology.domain_discovery import delete_blueprint
-from cogmaps.ontology.olaf_config import ontology_name_of
+from cogmaps.ontology.olaf_config import collection_ontology_ids, ontology_name_of
+from cogmaps.ontology.seeds import SEED_GRAPH_PREFIX
 from cogmaps.qdrant.store import QdrantStore
 from cogmaps.ui.auth import (
     check_password,
@@ -25,6 +25,12 @@ from cogmaps.ui.auth import (
 )
 from cogmaps.ui.components import empty_state, ontology_job_store, render_sidebar, section_header
 from cogmaps.ui.styles import apply_global_styles
+
+@st.cache_data(ttl=15, show_spinner=False)
+def _oxigraph_graphs() -> list[str]:
+    """All named graphs in Oxigraph, fetched once for both ontology and seed panels."""
+    return list_all_graphs()
+
 
 apply_global_styles()
 if not check_password():
@@ -56,7 +62,8 @@ qdrant_col = col_map[collection_name]
 _is_public = collection_name.startswith("[public] ")
 _can_modify = is_admin() if _is_public else owns_collection(qdrant_col)
 
-_ontology_ids = ontology_ids_for(qdrant_col)
+_graphs = _oxigraph_graphs()
+_ontology_ids = collection_ontology_ids(qdrant_col, _graphs)
 
 with st.expander("⚠ danger zone — delete entire collection"):
     if not _can_modify:
@@ -106,6 +113,7 @@ with st.expander("⚠ danger zone — delete entire collection"):
                 st.warning(f"Could not delete the domain blueprint: {e}")
             try:
                 store.delete_collection(qdrant_col)
+                _oxigraph_graphs.clear()
                 st.success(f"'{collection_name}' deleted.")
                 st.rerun()
             except Exception as e:  # noqa: BLE001
@@ -144,6 +152,7 @@ with st.expander("⚠ danger zone — delete ontology only"):
                 # Otherwise /build ontology/ still lists it, from its jobs.
                 if ontology_job_store().delete_jobs_for(qdrant_col, _ontology_id):
                     st.caption("✓ Its build, merge and reasoning runs forgotten.")
+                _oxigraph_graphs.clear()
                 st.success("Ontology deleted.")
                 st.rerun()
             except Exception as e:  # noqa: BLE001
@@ -159,7 +168,7 @@ with st.expander("🌱 danger zone — delete seed ontologies (global)"):
     if not is_admin():
         st.warning("Only admins can delete seed ontologies.")
     else:
-        seed_ids = list_seed_ids()
+        seed_ids = sorted(g[len(SEED_GRAPH_PREFIX):] for g in _graphs if g.startswith(SEED_GRAPH_PREFIX))
         if not seed_ids:
             st.caption("No seed ontologies loaded.")
         else:
@@ -178,6 +187,7 @@ with st.expander("🌱 danger zone — delete seed ontologies (global)"):
                 try:
                     for msg in delete_seed(seed_to_delete, sb.qdrant_host, sb.qdrant_port):
                         st.caption(f"✓ {msg}")
+                    _oxigraph_graphs.clear()
                     st.success(f"Seed '{seed_to_delete}' deleted.")
                     st.rerun()
                 except Exception as e:  # noqa: BLE001

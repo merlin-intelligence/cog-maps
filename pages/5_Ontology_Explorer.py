@@ -43,6 +43,27 @@ from cogmaps.ui.styles import apply_global_styles
 
 logger = logging.getLogger(__name__)
 
+
+@st.cache_data(ttl=15, show_spinner=False)
+def _cached_graphs(url: str) -> list[str]:
+    return list_graphs(url)
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def _cached_export_ttl(url: str, uri: str) -> str:
+    return export_graph_ttl(url, uri)
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def _cached_explorer_html(ttl: str, title: str) -> str:
+    return build_explorer_html(ttl, title=title)
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def _cached_seeds(host: str, port: int):
+    return list_seeds(QdrantStore(host, port).client)
+
+
 apply_global_styles()
 if not check_password():
     st.stop()
@@ -65,7 +86,7 @@ if not is_reachable(_OXIGRAPH_URL):
     st.stop()
 
 try:
-    graphs = set(list_graphs(_OXIGRAPH_URL))
+    graphs = set(_cached_graphs(_OXIGRAPH_URL))
 except SparqlError as e:
     st.error(f"Could not list ontologies: {e}")
     st.stop()
@@ -88,7 +109,7 @@ def _render_seeds() -> None:
         st.success(message)
 
     try:
-        seeds = list_seeds(store.client)
+        seeds = _cached_seeds(sb.qdrant_host, sb.qdrant_port)
     except Exception as e:  # noqa: BLE001
         st.error(f"Could not list the seed ontologies: {e}")
         seeds = []
@@ -153,6 +174,8 @@ def _render_seeds() -> None:
                         st.error(f"Could not load the seed: {e}")
                         logger.exception("Seed load failed")
                     else:
+                        _cached_seeds.clear()
+                        _cached_graphs.clear()
                         st.session_state["seed_message"] = report or "Seed loaded."
                         st.rerun()
 
@@ -170,6 +193,7 @@ def _render_seeds() -> None:
                     except Exception as e:  # noqa: BLE001
                         st.error(f"Could not index the seed: {e}")
                     else:
+                        _cached_seeds.clear()
                         st.session_state["seed_message"] = report or "Seed indexed."
                         st.rerun()
 
@@ -351,7 +375,7 @@ with tab_ask:
 
 with tab_browse:
     try:
-        ttl = export_graph_ttl(_OXIGRAPH_URL, graph_uri)
+        ttl = _cached_export_ttl(_OXIGRAPH_URL, graph_uri)
     except SparqlError as e:
         st.error(f"Could not export this ontology: {e}")
     else:
@@ -359,7 +383,7 @@ with tab_browse:
             empty_state("🧬", "This ontology graph is empty.")
         else:
             try:
-                explorer_html = build_explorer_html(ttl, title=ontology_label)
+                explorer_html = _cached_explorer_html(ttl, title=ontology_label)
             except Exception as e:  # noqa: BLE001
                 st.error(f"Could not render the graph view: {e}")
             else:
