@@ -19,21 +19,22 @@ from cogmaps.ontology.oxigraph_client import (
     SparqlError,
     export_graph_ttl,
     is_reachable,
-    list_graphs,
     run_query,
 )
 from cogmaps.ontology.search_agent import SearchConversation, SearchTurn, ask_collection
 from cogmaps.ontology.seeds import (
     SEED_FORMATS,
     index_seed,
-    list_seeds,
     load_seed_from_file,
     load_seed_from_url,
 )
 from cogmaps.qdrant.store import QdrantStore
 from cogmaps.ui.auth import check_password, is_admin, list_visible_collections
 from cogmaps.ui.components import (
+    clear_oxigraph_caches,
     empty_state,
+    oxigraph_graphs,
+    oxigraph_seeds,
     render_llm_impacts_footer,
     render_sidebar,
     section_header,
@@ -45,11 +46,6 @@ logger = logging.getLogger(__name__)
 
 
 @st.cache_data(ttl=15, show_spinner=False)
-def _cached_graphs(url: str) -> list[str]:
-    return list_graphs(url)
-
-
-@st.cache_data(ttl=15, show_spinner=False)
 def _cached_export_ttl(url: str, uri: str) -> str:
     return export_graph_ttl(url, uri)
 
@@ -57,11 +53,6 @@ def _cached_export_ttl(url: str, uri: str) -> str:
 @st.cache_data(max_entries=8, show_spinner=False)
 def _cached_explorer_html(ttl: str, title: str) -> str:
     return build_explorer_html(ttl, title=title)
-
-
-@st.cache_data(ttl=30, show_spinner=False)
-def _cached_seeds(host: str, port: int):
-    return list_seeds(QdrantStore(host, port).client)
 
 
 apply_global_styles()
@@ -85,11 +76,7 @@ if not is_reachable(_OXIGRAPH_URL):
     )
     st.stop()
 
-try:
-    graphs = set(_cached_graphs(_OXIGRAPH_URL))
-except SparqlError as e:
-    st.error(f"Could not list ontologies: {e}")
-    st.stop()
+graphs = set(oxigraph_graphs())
 
 store = QdrantStore(sb.qdrant_host, sb.qdrant_port)
 
@@ -109,7 +96,7 @@ def _render_seeds() -> None:
         st.success(message)
 
     try:
-        seeds = _cached_seeds(sb.qdrant_host, sb.qdrant_port)
+        seeds = oxigraph_seeds(sb.qdrant_host, sb.qdrant_port)
     except Exception as e:  # noqa: BLE001
         st.error(f"Could not list the seed ontologies: {e}")
         seeds = []
@@ -174,8 +161,7 @@ def _render_seeds() -> None:
                         st.error(f"Could not load the seed: {e}")
                         logger.exception("Seed load failed")
                     else:
-                        _cached_seeds.clear()
-                        _cached_graphs.clear()
+                        clear_oxigraph_caches()
                         st.session_state["seed_message"] = report or "Seed loaded."
                         st.rerun()
 
@@ -193,7 +179,7 @@ def _render_seeds() -> None:
                     except Exception as e:  # noqa: BLE001
                         st.error(f"Could not index the seed: {e}")
                     else:
-                        _cached_seeds.clear()
+                        clear_oxigraph_caches()
                         st.session_state["seed_message"] = report or "Seed indexed."
                         st.rerun()
 

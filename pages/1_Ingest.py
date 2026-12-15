@@ -25,6 +25,7 @@ from cogmaps.ui.auth import (
     qdrant_collection_for,
 )
 from cogmaps.ui.components import (
+    clear_collection_caches,
     empty_state,
     info_box,
     metric_card,
@@ -230,6 +231,11 @@ def _render_job_status() -> None:
             st.code(buf.strip(), language=None)
 
     if status == "done":
+        # Once per job: the fragment reruns every 2 s and would otherwise keep
+        # emptying the caches every other page reads.
+        if st.session_state.get("caches_cleared_for_job") != job_id:
+            clear_collection_caches()
+            st.session_state["caches_cleared_for_job"] = job_id
         st.success("Ingestion complete!")
     elif status == "failed":
         st.error("Ingestion failed — see the processing log.")

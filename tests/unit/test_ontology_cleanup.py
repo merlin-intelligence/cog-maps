@@ -65,6 +65,12 @@ def test_list_all_graphs_empty_when_unreachable_or_error(monkeypatch):
     assert cleanup.list_all_graphs() == []
 
 
+def test_seed_ids_from_filters_strips_prefix_and_sorts():
+    graphs = ["urn:olaf:col", "urn:olaf:seed:legal", "urn:olaf:seed:core", "urn:other"]
+    assert cleanup.seed_ids_from(graphs) == ["core", "legal"]
+    assert cleanup.seed_ids_from([]) == []
+
+
 def test_ontology_ids_for_empty_when_oxigraph_unreachable(monkeypatch):
     monkeypatch.setattr(cleanup, "is_reachable", lambda url: False)
     assert cleanup.ontology_ids_for("my_collection") == []

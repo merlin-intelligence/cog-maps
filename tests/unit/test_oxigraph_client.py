@@ -85,9 +85,11 @@ def test_list_graphs_extracts_uris_from_bindings(monkeypatch):
 
     monkeypatch.setattr(ox.requests, "post", _fake_post)
     assert ox.list_graphs("http://oxigraph.example") == ["urn:olaf:main", "urn:olaf:seed:core"]
-    # Must read the named-graph index (GRAPH ?g {}) rather than scanning every triple.
+    # Must read the named-graph index (GRAPH ?g {}) rather than scanning every triple
+    # with DISTINCT, and still drop graphs left empty (EXISTS stops at the first triple).
     assert "GRAPH ?g {}" in captured["query"]
-    assert "?s ?p ?o" not in captured["query"]
+    assert "FILTER EXISTS" in captured["query"]
+    assert "DISTINCT" not in captured["query"]
 
 
 def test_export_graph_ttl_returns_turtle_text(monkeypatch):

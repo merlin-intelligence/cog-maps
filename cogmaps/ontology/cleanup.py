@@ -24,6 +24,7 @@ and — when all of a collection's ontologies go — its cached domain blueprint
 """
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 
@@ -41,6 +42,8 @@ from cogmaps.ontology.oxigraph_client import is_reachable, list_graphs
 from cogmaps.ontology.seeds import SEED_GRAPH_PREFIX
 from cogmaps.qdrant.store import QdrantStore
 
+logger = logging.getLogger(__name__)
+
 
 def list_all_graphs() -> list[str]:
     """Named graph URIs in Oxigraph, or an empty list when Oxigraph is unreachable.
@@ -53,8 +56,14 @@ def list_all_graphs() -> list[str]:
         return []
     try:
         return list_graphs(url)
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Could not list the Oxigraph graphs: %s", e)
         return []
+
+
+def seed_ids_from(graphs) -> list[str]:
+    """The seed ontology ids (``urn:olaf:seed:{id}``) among the named graphs ``graphs``, sorted."""
+    return sorted(g[len(SEED_GRAPH_PREFIX):] for g in graphs if g.startswith(SEED_GRAPH_PREFIX))
 
 
 def ontology_ids_for(collection: str) -> list[str]:
@@ -124,7 +133,7 @@ def list_seed_ids() -> list[str]:
     one Qdrant collection. Returns an empty list (rather than raising) when
     Oxigraph is unreachable, same reasoning as :func:`ontology_ids_for`.
     """
-    return sorted(g[len(SEED_GRAPH_PREFIX):] for g in list_all_graphs() if g.startswith(SEED_GRAPH_PREFIX))
+    return seed_ids_from(list_all_graphs())
 
 
 def delete_seed(seed_id: str, qdrant_host: str, qdrant_port: int) -> list[str]:

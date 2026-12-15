@@ -11,11 +11,10 @@ from cogmaps.ontology.cleanup import (
     delete_ontologies_for_collection,
     delete_ontology,
     delete_seed,
-    list_all_graphs,
+    seed_ids_from,
 )
 from cogmaps.ontology.domain_discovery import delete_blueprint
 from cogmaps.ontology.olaf_config import collection_ontology_ids, ontology_name_of
-from cogmaps.ontology.seeds import SEED_GRAPH_PREFIX
 from cogmaps.qdrant.store import QdrantStore
 from cogmaps.ui.auth import (
     check_password,
@@ -23,14 +22,16 @@ from cogmaps.ui.auth import (
     list_visible_collections,
     owns_collection,
 )
-from cogmaps.ui.components import empty_state, ontology_job_store, render_sidebar, section_header
+from cogmaps.ui.components import (
+    clear_collection_caches,
+    clear_oxigraph_caches,
+    empty_state,
+    ontology_job_store,
+    oxigraph_graphs,
+    render_sidebar,
+    section_header,
+)
 from cogmaps.ui.styles import apply_global_styles
-
-@st.cache_data(ttl=15, show_spinner=False)
-def _oxigraph_graphs() -> list[str]:
-    """All named graphs in Oxigraph, fetched once for both ontology and seed panels."""
-    return list_all_graphs()
-
 
 apply_global_styles()
 if not check_password():
@@ -62,7 +63,7 @@ qdrant_col = col_map[collection_name]
 _is_public = collection_name.startswith("[public] ")
 _can_modify = is_admin() if _is_public else owns_collection(qdrant_col)
 
-_graphs = _oxigraph_graphs()
+_graphs = oxigraph_graphs()
 _ontology_ids = collection_ontology_ids(qdrant_col, _graphs)
 
 with st.expander("⚠ danger zone — delete entire collection"):
@@ -105,6 +106,9 @@ with st.expander("⚠ danger zone — delete entire collection"):
                     ontology_job_store().delete_jobs_for(qdrant_col)
                 except Exception as e:  # noqa: BLE001
                     st.warning(f"Could not fully delete the associated ontologies: {e}")
+                finally:
+                    # Even a partial deletion changed the graphs.
+                    clear_oxigraph_caches()
             # A blueprint can exist without any ontology (discovery run, no build yet).
             try:
                 if delete_blueprint(qdrant_col):
@@ -113,7 +117,7 @@ with st.expander("⚠ danger zone — delete entire collection"):
                 st.warning(f"Could not delete the domain blueprint: {e}")
             try:
                 store.delete_collection(qdrant_col)
-                _oxigraph_graphs.clear()
+                clear_collection_caches()
                 st.success(f"'{collection_name}' deleted.")
                 st.rerun()
             except Exception as e:  # noqa: BLE001
@@ -152,11 +156,13 @@ with st.expander("⚠ danger zone — delete ontology only"):
                 # Otherwise /build ontology/ still lists it, from its jobs.
                 if ontology_job_store().delete_jobs_for(qdrant_col, _ontology_id):
                     st.caption("✓ Its build, merge and reasoning runs forgotten.")
-                _oxigraph_graphs.clear()
                 st.success("Ontology deleted.")
                 st.rerun()
             except Exception as e:  # noqa: BLE001
                 st.error(f"Error: {e}")
+            finally:
+                # Even a partial deletion changed the graphs.
+                clear_oxigraph_caches()
 
 with st.expander("🌱 danger zone — delete seed ontologies (global)"):
     st.caption(
@@ -168,7 +174,7 @@ with st.expander("🌱 danger zone — delete seed ontologies (global)"):
     if not is_admin():
         st.warning("Only admins can delete seed ontologies.")
     else:
-        seed_ids = sorted(g[len(SEED_GRAPH_PREFIX):] for g in _graphs if g.startswith(SEED_GRAPH_PREFIX))
+        seed_ids = seed_ids_from(_graphs)
         if not seed_ids:
             st.caption("No seed ontologies loaded.")
         else:
@@ -187,11 +193,13 @@ with st.expander("🌱 danger zone — delete seed ontologies (global)"):
                 try:
                     for msg in delete_seed(seed_to_delete, sb.qdrant_host, sb.qdrant_port):
                         st.caption(f"✓ {msg}")
-                    _oxigraph_graphs.clear()
                     st.success(f"Seed '{seed_to_delete}' deleted.")
                     st.rerun()
                 except Exception as e:  # noqa: BLE001
                     st.error(f"Error: {e}")
+                finally:
+                    # Even a partial deletion changed the graphs.
+                    clear_oxigraph_caches()
 
 st.info(f"Viewing documents in **{collection_name}** ingested on **{selected_date.isoformat()}**")
 with st.spinner("fetching documents..."):
@@ -220,6 +228,7 @@ else:
             if st.button(f"Delete ALL for {selected_date.isoformat()}", type="primary"):
                 try:
                     store.delete_for_date(qdrant_col, selected_date)
+                    clear_collection_caches()
                     st.success(f"Deleted all points for {selected_date.isoformat()} in {collection_name}")
                     st.rerun()
                 except Exception as e:  # noqa: BLE001
@@ -230,6 +239,7 @@ else:
             if doc_to_delete and st.button(f"Delete '{doc_to_delete}'"):
                 try:
                     store.delete_document_on_date(qdrant_col, doc_to_delete, selected_date)
+                    clear_collection_caches()
                     st.success(f"Deleted '{doc_to_delete}'")
                     st.rerun()
                 except Exception as e:  # noqa: BLE001

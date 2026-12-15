@@ -17,7 +17,7 @@ from cogmaps.config import (
     oxigraph_url,
 )
 from cogmaps.core.llm_impacts import LLMCallImpact, record_llm_impacts
-from cogmaps.ontology.cleanup import list_all_graphs
+from cogmaps.ontology.cleanup import seed_ids_from
 from cogmaps.ontology.domain_discovery import (
     discover_domain,
     load_blueprint,
@@ -56,13 +56,16 @@ from cogmaps.ontology.runner import (
     chunk_collections_for,
     final_export,
 )
-from cogmaps.ontology.seeds import SEED_GRAPH_PREFIX
 from cogmaps.qdrant.store import QdrantStore
 from cogmaps.ui.auth import check_password, is_admin, list_visible_collections
 from cogmaps.ui.components import (
+    clear_oxigraph_caches,
+    collection_filenames,
     empty_state,
     get_embedder,
     ontology_job_store,
+    oxigraph_graphs,
+    oxigraph_reachable,
     render_llm_impacts_footer,
     render_sidebar,
     section_header,
@@ -88,18 +91,6 @@ def _oxigraph_ttl(ontology_id: str, url: str) -> str | None:
     return ttl if has_ontology_content(ttl) else None
 
 
-@st.cache_data(ttl=15, show_spinner=False)
-def _oxigraph_graphs() -> list[str]:
-    """All named graphs in Oxigraph, fetched once and shared across collection lookups."""
-    return list_all_graphs()
-
-
-@st.cache_data(ttl=60, show_spinner=False)
-def _collection_filenames(qdrant_host: str, qdrant_port: int, collection: str) -> list[str]:
-    """Distinct filenames in a Qdrant collection, cached so reruns don't re-scroll every chunk."""
-    return sorted(QdrantStore(qdrant_host, qdrant_port).existing_filenames(collection))
-
-
 @st.cache_data(max_entries=8, show_spinner=False)
 def _pyvis_graph_html(ttl: str, show_inferred: bool) -> str:
     """Render ``ttl`` with :func:`build_pyvis_html`, cached while the Turtle is unchanged."""
@@ -117,7 +108,7 @@ def _show_results() -> None:
     redraw the fragment — not the results section below it.
     """
     _oxigraph_ttl.clear()
-    _oxigraph_graphs.clear()
+    clear_oxigraph_caches()
     st.rerun(scope="app")
 
 
@@ -164,7 +155,7 @@ qdrant_col = col_map[collection_name]
 _default_ontology_id = sanitize_ontology_id(qdrant_col)
 _NEW_ONTOLOGY = "+ new ontology"
 _ontology_key = f"ontology_{qdrant_col}"
-_graphs = _oxigraph_graphs()
+_graphs = oxigraph_graphs()
 _ontology_ids = list(dict.fromkeys([
     _default_ontology_id,
     *collection_ontology_ids(qdrant_col, _graphs),
@@ -221,7 +212,7 @@ st.caption(f"ontology id: `{ontology_id}`" + (" — repeated builds on this onto
 _collection_labels = {qname: label for label, qname in _visible}
 _source_ontologies = {oid: qname for _, qname in _visible for oid in collection_ontology_ids(qname, _graphs)}
 
-filenames = _collection_filenames(sb.qdrant_host, sb.qdrant_port, qdrant_col)
+filenames = collection_filenames(sb.qdrant_host, sb.qdrant_port, qdrant_col)
 
 # ── Job helpers ───────────────────────────────────────────────────────
 
@@ -546,9 +537,9 @@ def _render_build() -> None:
                  "processed in a previous build are skipped automatically.",
         )
         model = st.selectbox("model (tool-calling)", ONTOLOGY_TOOLCALL_MODELS)
-        available_seeds = sorted(
-            g[len(SEED_GRAPH_PREFIX):] for g in _graphs if g.startswith(SEED_GRAPH_PREFIX)
-        )
+        available_seeds = seed_ids_from(_graphs)
+        if not available_seeds and not oxigraph_reachable():
+            st.warning("Oxigraph is unreachable: the seed ontologies can't be listed.")
         if available_seeds:
             last_seeds = build_seed_ids(ontology_job_store(), qdrant_col, ontology_id)
             selected_seeds = st.multiselect(
