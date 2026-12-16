@@ -19,6 +19,7 @@ from cogmaps.config import (
     llm_provider,
     ollama_host,
     ollama_models,
+    oxigraph_url,
     qdrant_host,
     qdrant_port,
 )
@@ -26,6 +27,9 @@ from cogmaps.config import mistral_api_key as env_mistral_key
 from cogmaps.config import scaleway_api_key as env_scaleway_key
 from cogmaps.core.embeddings import EmbeddingModel
 from cogmaps.core.llm_impacts import LLMCallImpact
+from cogmaps.ontology.cleanup import list_all_graphs
+from cogmaps.ontology.oxigraph_client import is_reachable
+from cogmaps.ontology.seeds import SeedInfo, list_seeds
 from cogmaps.ontology.store import OntologyJobStore
 from cogmaps.qdrant.store import QdrantStore
 from cogmaps.ui.auth import (
@@ -88,6 +92,58 @@ def ontology_job_store() -> OntologyJobStore:
     """
     os.makedirs("user_data", exist_ok=True)
     return OntologyJobStore(os.path.join("user_data", "jobs.db"))
+
+
+@st.cache_data(ttl=10, show_spinner=False)
+def _qdrant_reachable(host: str, port: int) -> bool:
+    """Cached Qdrant reachability check so every page click doesn't open a fresh TCP probe."""
+    return QdrantStore.is_reachable(host, port)
+
+
+# ── Shared backend caches ─────────────────────────────────────────────
+# One cached function per backend read, shared by every page, so that a page
+# changing the data clears the cache all the other pages read too.
+
+@st.cache_data(ttl=10, show_spinner=False)
+def oxigraph_reachable() -> bool:
+    """Cached Oxigraph reachability check, like :func:`_qdrant_reachable`."""
+    return is_reachable(oxigraph_url())
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def oxigraph_graphs() -> list[str]:
+    """All non-empty named graphs in Oxigraph (empty when Oxigraph is unreachable)."""
+    return list_all_graphs()
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def oxigraph_seeds(qdrant_host: str, qdrant_port: int) -> list[SeedInfo]:
+    """The seed ontologies with their size and indexed entity count."""
+    return list_seeds(QdrantStore(qdrant_host, qdrant_port).client)
+
+
+def clear_oxigraph_caches() -> None:
+    """Call after adding, changing or deleting an ontology or a seed graph."""
+    oxigraph_graphs.clear()
+    oxigraph_seeds.clear()
+
+
+@st.cache_data(ttl=60, max_entries=32, show_spinner=False)
+def collection_filenames(qdrant_host: str, qdrant_port: int, collection: str) -> list[str]:
+    """Distinct filenames in a Qdrant collection, sorted, so reruns don't re-scroll every chunk."""
+    return sorted(QdrantStore(qdrant_host, qdrant_port).existing_filenames(collection))
+
+
+@st.cache_data(ttl=120, max_entries=4, show_spinner=False)
+def collection_documents(qdrant_host: str, qdrant_port: int, collection: str, max_docs: int):
+    """Documents reconstructed from a collection's chunks (heavy: few entries kept)."""
+    return QdrantStore(qdrant_host, qdrant_port).all_documents(collection, max_documents=max_docs)
+
+
+def clear_collection_caches() -> None:
+    """Call after ingesting into, deleting from or deleting a Qdrant collection."""
+    collection_filenames.clear()
+    collection_documents.clear()
 
 
 def _detect_devices() -> list[str]:
@@ -235,7 +291,7 @@ def render_sidebar() -> SidebarState:
             port = qdrant_port()
             st.caption(f"qdrant: `{host}:{port}`")
 
-        is_connected = QdrantStore.is_reachable(host, port)
+        is_connected = _qdrant_reachable(host, int(port))
         cls, txt = ("online", "qdrant online") if is_connected else ("offline", "qdrant offline")
         st.markdown(f'<div class="status-pill {cls}">{txt}</div>', unsafe_allow_html=True)
 

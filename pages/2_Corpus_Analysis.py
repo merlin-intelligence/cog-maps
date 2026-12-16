@@ -22,7 +22,7 @@ from cogmaps.ui.auth import (
     check_password,
     list_visible_collections,
 )
-from cogmaps.ui.components import empty_state, render_sidebar, section_header
+from cogmaps.ui.components import collection_documents, empty_state, render_sidebar, section_header
 from cogmaps.ui.styles import apply_global_styles
 
 apply_global_styles()
@@ -49,7 +49,9 @@ collection_name = st.selectbox("collection", col_labels)
 qdrant_col = col_map[collection_name]
 
 with st.spinner("reconstructing documents from chunks…"):
-    records, total_documents = store.all_documents(qdrant_col, max_documents=max_analysis_documents())
+    records, total_documents = collection_documents(
+        sb.qdrant_host, sb.qdrant_port, qdrant_col, max_analysis_documents()
+    )
 
 if not records:
     empty_state("💨", "This collection is empty.")

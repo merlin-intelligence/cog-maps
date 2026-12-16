@@ -50,6 +50,27 @@ def _isolated_profiles_dir(tmp_path, monkeypatch):
     return profiles
 
 
+def test_list_all_graphs_returns_graphs_when_reachable(monkeypatch):
+    monkeypatch.setattr(cleanup, "is_reachable", lambda url: True)
+    monkeypatch.setattr(cleanup, "list_graphs", lambda url: ["urn:olaf:a", "urn:olaf:seed:b"])
+    assert cleanup.list_all_graphs() == ["urn:olaf:a", "urn:olaf:seed:b"]
+
+
+def test_list_all_graphs_empty_when_unreachable_or_error(monkeypatch):
+    monkeypatch.setattr(cleanup, "is_reachable", lambda url: False)
+    assert cleanup.list_all_graphs() == []
+
+    monkeypatch.setattr(cleanup, "is_reachable", lambda url: True)
+    monkeypatch.setattr(cleanup, "list_graphs", lambda url: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert cleanup.list_all_graphs() == []
+
+
+def test_seed_ids_from_filters_strips_prefix_and_sorts():
+    graphs = ["urn:olaf:col", "urn:olaf:seed:legal", "urn:olaf:seed:core", "urn:other"]
+    assert cleanup.seed_ids_from(graphs) == ["core", "legal"]
+    assert cleanup.seed_ids_from([]) == []
+
+
 def test_ontology_ids_for_empty_when_oxigraph_unreachable(monkeypatch):
     monkeypatch.setattr(cleanup, "is_reachable", lambda url: False)
     assert cleanup.ontology_ids_for("my_collection") == []

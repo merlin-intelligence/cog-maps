@@ -80,9 +80,14 @@ def run_query(oxigraph_url: str, query: str) -> tuple[str, dict | str]:
 
 
 def list_graphs(oxigraph_url: str) -> list[str]:
-    """Distinct named graph URIs currently in the store."""
+    """Distinct non-empty named graph URIs currently in the store."""
+    # `GRAPH ?g {}` reads Oxigraph's named-graph index directly instead of
+    # scanning every triple across all graphs (including large seed ontologies).
+    # That index keeps a graph emptied by an update or an empty PUT, so the
+    # EXISTS filter drops those: with ?g bound it stops at the graph's first triple.
     kind, payload = run_query(
-        oxigraph_url, "SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } } ORDER BY ?g"
+        oxigraph_url,
+        "SELECT ?g WHERE { GRAPH ?g {} FILTER EXISTS { GRAPH ?g { ?s ?p ?o } } } ORDER BY ?g",
     )
     if kind != "table":
         raise SparqlError("Unexpected response listing graphs.")
