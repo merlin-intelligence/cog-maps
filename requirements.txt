@@ -4,6 +4,9 @@
 
 # ── Core ──
 streamlit
+fastapi
+uvicorn[standard]
+python-multipart
 torch
 transformers
 numpy

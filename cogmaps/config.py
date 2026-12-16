@@ -414,3 +414,37 @@ def get_ocr_languages() -> str:
         return "+".join(sorted(langs)) if langs else "eng"
     except Exception:
         return "eng"
+
+
+# ── Web app (cogmaps.api) ──
+
+FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
+
+
+def _bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in ("1", "true", "yes", "on")
+
+
+def dev_mode() -> bool:
+    """``COGMAPS_DEV=1``: local development conveniences.
+
+    Allows open access when no account is configured (otherwise the app refuses
+    to serve anyone) and plain-HTTP session cookies. Never set it in production.
+    """
+    return _bool_env("COGMAPS_DEV", False)
+
+
+def cookie_secure() -> bool:
+    """Whether the session cookie is HTTPS-only (``COGMAPS_COOKIE_SECURE``; default: not in dev mode)."""
+    return _bool_env("COGMAPS_COOKIE_SECURE", not dev_mode())
+
+
+def web_host() -> str:
+    return os.getenv("COGMAPS_HOST", "").strip() or "127.0.0.1"
+
+
+def web_port() -> int:
+    return _int_env("COGMAPS_PORT", 8000)

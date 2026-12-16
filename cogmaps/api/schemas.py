@@ -1,0 +1,82 @@
+"""Request and response bodies of the API (the front end's types are generated from them)."""
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorDetail
+
+
+# ── Auth ──
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=1, max_length=1000)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(max_length=1000)
+    new_password: str = Field(max_length=1000)
+    confirm_password: str = Field(max_length=1000)
+
+
+class Me(BaseModel):
+    username: str
+    is_admin: bool
+    # Whether this is the open-access guest (dev mode, no account configured).
+    is_guest: bool
+    # To send back in the X-CogMaps-CSRF header on every state-changing request.
+    csrf_token: str
+
+
+# ── Settings ──
+
+class ProviderInfo(BaseModel):
+    id: str
+    label: str
+    models: list[str]
+    # Its API key is set, or (Ollama) its server answers.
+    ready: bool
+
+
+class QdrantSettings(BaseModel):
+    host: str
+    port: int
+    # Whether the caller may change them (admins only).
+    editable: bool
+
+
+class Settings(BaseModel):
+    llm_provider: str
+    llm_model: str
+    llm_ready: bool
+    providers: list[ProviderInfo]
+    device: str
+    devices: list[str]
+    qdrant: QdrantSettings
+
+
+class SettingsUpdate(BaseModel):
+    """Only the fields sent are changed."""
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    device: str | None = None
+    qdrant_host: str | None = Field(default=None, max_length=255)
+    qdrant_port: int | None = None
+
+
+# ── Status ──
+
+class ServiceStatus(BaseModel):
+    qdrant: bool
+    oxigraph: bool
+
+
+class Health(BaseModel):
+    status: str

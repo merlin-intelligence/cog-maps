@@ -74,12 +74,19 @@ cogmaps/                      importable package
 │                             graph view, cleanup, seed ontologies
 ├── auth/                     user accounts, login, rate limiting, per-user collection access
 ├── services/                 what the front ends share: process-wide models and job runners,
-│                             cached backend reads, LLM settings, ingestion and ontology job launches
+│                             cached backend reads, LLM and session settings, ingestion and
+│                             ontology job launches
+├── api/                      FastAPI web API (`/api`): sessions, auth, settings; serves the
+│                             built front end
 └── ui/                       Streamlit-only code (session-bound auth, sidebar, components, styles)
+
+frontend/                   new web interface — React + TypeScript (Vite, Tailwind, shadcn/ui);
+                            API types generated from `frontend/openapi.json`
 
 streamlit_app.py            entry point — `streamlit run streamlit_app.py`
 pages/                      Streamlit multipage navigation (/add files to your corpus/, /analyze corpus/, /ask/, /navigate your experience/, /explore ontology/, /build ontology/, /manage/)
 scripts/ingest_recursive.py CLI ingestion (also exposed as `cogmaps-ingest`)
+scripts/export_openapi.py   writes the API schema to `frontend/openapi.json`
 tests/unit/                 unit tests (app-level; pure graph-math tests live in the eigenmind package)
 ```
 
@@ -94,6 +101,31 @@ Run the app (`QDRANT_API_KEY` must be set in `.env` first):
 pip install -e .
 docker compose up -d          # Qdrant + Oxigraph
 streamlit run streamlit_app.py
+```
+
+### New web interface (migration in progress)
+
+The Streamlit app is being replaced, page by page, by a FastAPI API and a React
+front end (see [the migration plan](docs/MIGRATION_PLAN.md)). Sections not yet
+migrated are marked "soon" and stay available in the Streamlit app.
+
+```bash
+cd frontend && npm ci && npm run build && cd ..   # Node 22.12+ (24 recommended)
+python -m cogmaps.api                             # http://127.0.0.1:8000, API docs at /api/docs
+```
+
+Accounts come from `user_data/users.json`, as in the Streamlit app. Without any
+account the web interface refuses access, unless `COGMAPS_DEV=1` (development only:
+guest access and non-`Secure` cookie). Behind HTTPS keep the default secure cookie;
+for plain-HTTP local use without dev mode set `COGMAPS_COOKIE_SECURE=0`. Host and
+port: `COGMAPS_HOST`, `COGMAPS_PORT` (or `--host`, `--port`). Run a single process:
+sessions and job runners live in memory.
+
+Front-end development, with hot reload (the dev server proxies `/api` to port 8000):
+
+```bash
+COGMAPS_DEV=1 python -m cogmaps.api --reload
+cd frontend && npm run dev                        # http://localhost:5173
 ```
 
 CLI ingestion:

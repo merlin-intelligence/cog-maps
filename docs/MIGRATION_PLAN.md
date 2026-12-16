@@ -168,50 +168,71 @@ Reste dans les pages jusqu'à leur migration : les caches propres à une page
 (`_oxigraph_ttl`, `_pyvis_graph_html`, `_cached_explorer_html`…) et l'état de session
 (conversations, curseurs de logs), qui seront refaits côté API en phase 2.
 
-## Phase 1 : socle API + front
+## Phase 1 : socle API + front — ✅ faite (validation du design en attente)
 
 **API**
 
-- [ ] Dépendances : `fastapi`, `uvicorn[standard]`, `python-multipart`.
-- [ ] `api/app.py` : routes sous `/api`, gestion d'erreurs au format JSON uniforme
+- [x] Dépendances : `fastapi`, `uvicorn[standard]`, `python-multipart`.
+- [x] `api/app.py` : routes sous `/api`, gestion d'erreurs au format JSON uniforme
       (`{"error": {"code", "message"}}`), journalisation via `logging_config`, service
       de `frontend/dist` avec fallback SPA.
-- [ ] Sessions côté serveur (`api/sessions.py`) : en mémoire, indexées par un
+- [x] Sessions côté serveur (`api/sessions.py`) : en mémoire, indexées par un
       identifiant aléatoire, expiration après 8 h d'inactivité (comme aujourd'hui).
       Cookie `HttpOnly`, `SameSite=Lax`, `Secure` en production. Nouvel identifiant à
       chaque connexion.
-- [ ] `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me` (utilisateur,
+- [x] `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me` (utilisateur,
       admin ou non). Rate limit existant, mise à niveau des anciens hachages.
-- [ ] Protection CSRF : en-tête personnalisé obligatoire (`X-CogMaps-CSRF`, jeton de
+- [x] Protection CSRF : en-tête personnalisé obligatoire (`X-CogMaps-CSRF`, jeton de
       session) sur toute requête qui modifie quelque chose.
-- [ ] Dépendances `current_user`, `require_admin`, `require_collection_access`.
-- [ ] **Comportement sans utilisateur configuré** : aujourd'hui l'accès est libre si
+- [x] Dépendances `current_user`, `require_admin`, `require_collection_access`.
+- [x] **Comportement sans utilisateur configuré** : aujourd'hui l'accès est libre si
       `users.json` est vide. À conserver uniquement si `COGMAPS_DEV=1`. Sinon, refuser
       l'accès (fail closed).
-- [ ] `GET/PUT /api/settings` : fournisseur et modèle LLM, device d'embedding ; hôte
+- [x] `GET/PATCH /api/settings` : fournisseur et modèle LLM, device d'embedding ; hôte
       et port Qdrant modifiables par les admins seulement (protection SSRF actuelle).
       `GET /api/status` : état de Qdrant et d'Oxigraph.
-- [ ] Tests `TestClient` : connexion, expiration, CSRF, accès refusés (non connecté,
+- [x] Tests `TestClient` : connexion, expiration, CSRF, accès refusés (non connecté,
       non admin, collection d'un autre utilisateur).
 
 **Front**
 
-- [ ] Initialiser `frontend/` : Vite + React + TypeScript strict, ESLint, Prettier,
+- [x] Initialiser `frontend/` : Vite + React + TypeScript strict, ESLint, Prettier,
       Vitest, Tailwind, shadcn/ui.
-- [ ] Thème : tokens (couleurs, typographie, espacements, rayons) tirés de
+- [x] Thème : tokens (couleurs, typographie, espacements, rayons) tirés de
       `styles.py`, appliqués aux composants shadcn. Polices auto-hébergées.
-- [ ] Génération du client API (`npm run gen:api` depuis `/openapi.json`), plus un
+- [x] Génération du client API (`npm run gen:api` depuis `/openapi.json`), plus un
       contrôle en CI que les types générés sont à jour.
-- [ ] Layout : navigation latérale (les 7 sections), en-tête (utilisateur,
+- [x] Layout : navigation latérale (les 7 sections), en-tête (utilisateur,
       déconnexion, état des services), panneau **Réglages** (remplace la barre
       latérale Streamlit), notifications (toasts), pages d'erreur et 404.
-- [ ] Écran de connexion, redirection sur `401`, message clair à l'expiration.
-- [ ] Composants transverses : `PageHeader`, `CollectionPicker`, `DataTable` (tri,
-      pagination), `ConfirmDialog`, `EmptyState`, `JobProgress` (barre, statut, logs
-      incrémentaux), `ChatThread`, `LlmImpactsFooter`, `DownloadButton`.
-- [ ] Page d'accueil.
-- [ ] CI : `tsc`, lint, tests, build.
+- [x] Écran de connexion, redirection sur `401`, message clair à l'expiration.
+- [x] Composants transverses du socle : `PageHeader`, `EmptyState`. Les autres
+      (`CollectionPicker`, `DataTable`, `ConfirmDialog`, `JobProgress`, `ChatThread`,
+      `LlmImpactsFooter`, `DownloadButton`) sont reportés en phase 2 et écrits avec la
+      première page qui s'en sert, pour être conçus sur un vrai besoin.
+- [x] Page d'accueil.
+- [x] CI : `tsc`, lint, tests, build.
 - [ ] Validation du design (D2) sur l'accueil et le layout avant la phase 2.
+
+Notes de réalisation :
+
+- Lancement : `python -m cogmaps.api` (ou `cogmaps-web`), un seul worker ; sert
+  l'API sous `/api` et `frontend/dist` sous `/`. Documentation interactive sur
+  `/api/docs`. En développement : `npm run dev` dans `frontend/` (proxy `/api` vers
+  le port 8000).
+- Variables : `COGMAPS_DEV=1` (accès invité si aucun compte, cookie non `Secure`),
+  `COGMAPS_COOKIE_SECURE`, `COGMAPS_HOST`, `COGMAPS_PORT`.
+- Réglages par session (fournisseur, modèle, device, Qdrant pour les admins), comme
+  dans la barre latérale Streamlit.
+- Sections encore en Streamlit : marquées « soon » dans la navigation ; un lien vers
+  l'ancienne interface s'affiche si `VITE_LEGACY_APP_URL` est défini au build.
+- En-têtes de sécurité (CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy`),
+  `Cache-Control: no-store` sur l'API.
+- Contrat : `frontend/openapi.json` (généré par `python -m scripts.export_openapi`)
+  et `src/api/schema.d.ts` (`npm run gen:api`) ; la CI échoue s'ils ne sont pas à jour.
+- Tests : 33 tests d'API (`tests/unit/test_api.py`), 10 tests de composants (Vitest),
+  parcours vérifié dans un navigateur headless (connexion, erreur, accueil, réglages,
+  mot de passe, 404, mobile).
 
 ## Phase 2 : migration des pages
 

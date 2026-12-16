@@ -235,6 +235,29 @@ Most editors have a Ruff plugin that runs the linter and formatter on save:
 
 The plugins pick up the project configuration automatically from `pyproject.toml`, so there is nothing extra to configure.
 
+### Front end (`frontend/`)
+
+The web interface is a React + TypeScript app built with Vite. It needs Node 22.12+ (24 recommended). Run these from `frontend/`:
+
+```bash
+npm ci                 # install exact versions from package-lock.json
+npm run dev            # dev server with hot reload (start the API first: python -m cogmaps.api)
+npm run typecheck      # TypeScript, strict
+npm run lint           # ESLint
+npm run format:check   # Prettier (npm run format to apply)
+npm test               # Vitest + Testing Library
+npm run build          # production build into frontend/dist, served by the API
+```
+
+UI building blocks come from [shadcn/ui](https://ui.shadcn.com) and live in `src/components/ui/`; add new ones with `npx shadcn add <component>` rather than writing them by hand. Theme tokens (colours, fonts, radii) are in `src/index.css`.
+
+**API changes.** The front's API types are generated from the API schema. After changing a route or a schema in `cogmaps/api/`, regenerate both files and commit them with the change — CI fails otherwise:
+
+```bash
+python -m scripts.export_openapi            # from the repository root
+cd frontend && npm run gen:api
+```
+
 ### Local notes and runtime data
 
 Personal analysis or research notes (cost analyses, investigation write-ups…) go under `docs/local/`, which is git-ignored — keep `docs/` for documentation meant for everyone.

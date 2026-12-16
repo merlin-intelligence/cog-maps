@@ -5,12 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cogmaps"
 version = "0.1.0"
-description = "Graph-based RAG over a Qdrant corpus, with Streamlit UI"
+description = "Graph-based RAG over a Qdrant corpus, with a web UI"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = [
     "streamlit",
+    # Web app (cogmaps.api): API + server for the React front end
+    "fastapi",
+    "uvicorn[standard]",
+    "python-multipart",
     "qdrant-client",
     "sentence-transformers",
     "torch",
@@ -49,10 +53,11 @@ dependencies = [
 [project.optional-dependencies]
 gdrive = ["google-api-python-client", "google-auth-httplib2", "google-auth-oauthlib"]
 sharepoint = ["Office365-REST-Python-Client"]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "ruff", "httpx"]
 
 [project.scripts]
 cogmaps-ingest = "scripts.ingest_recursive:main"
+cogmaps-web = "cogmaps.api.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["cogmaps*", "scripts*"]
