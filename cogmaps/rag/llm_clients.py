@@ -12,11 +12,15 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import TYPE_CHECKING
 
 from openai import APIConnectionError, APIError
 
 from cogmaps.config import chat_max_tokens, mistral_api_base, mistral_api_key, normalize_api_base
 from cogmaps.core.llm_impacts import INTERACTIVE_RETRY, completion_with_retry
+
+if TYPE_CHECKING:
+    from cogmaps.services.settings import LLMSettings
 
 logger = logging.getLogger(__name__)
 
@@ -187,16 +191,11 @@ class OllamaClient:
         )
 
 
-def build_llm_client(state):
-    """Construct the chat client for the provider selected in the sidebar.
-
-    ``state`` is a :class:`cogmaps.ui.components.SidebarState` — kept duck-typed here
-    (only ``llm_provider``, ``llm_model``, ``ollama_host``, ``scaleway_api_key``,
-    ``mistral_api_key`` are read) so this module doesn't need to import the UI layer.
-    """
-    logger.info("Building LLM client: provider=%s model=%s", state.llm_provider, state.llm_model)
-    if state.llm_provider == "ollama":
-        return OllamaClient(model=state.llm_model, host=state.ollama_host)
-    if state.llm_provider == "mistral":
-        return MistralClient(model=state.llm_model, api_key=getattr(state, "mistral_api_key", ""))
-    return ScalewayClient(model=state.llm_model, api_key=state.scaleway_api_key)
+def build_llm_client(settings: LLMSettings):
+    """Construct the chat client for the user's selected provider and model."""
+    logger.info("Building LLM client: provider=%s model=%s", settings.provider, settings.model)
+    if settings.provider == "ollama":
+        return OllamaClient(model=settings.model, host=settings.ollama_host)
+    if settings.provider == "mistral":
+        return MistralClient(model=settings.model, api_key=settings.mistral_api_key)
+    return ScalewayClient(model=settings.model, api_key=settings.scaleway_api_key)

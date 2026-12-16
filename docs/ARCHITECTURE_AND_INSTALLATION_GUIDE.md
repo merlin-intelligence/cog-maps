@@ -56,9 +56,9 @@ pip install -r requirements.txt
 
 ## Step 3: Configure API Keys (Secrets)
 
-Eigenmind relies on external APIs for LLM generation and cloud ingestion, and Qdrant itself requires an API key (set below) before it can be started in Step 4. Two equivalent configuration paths are supported for app-level secrets — pick one.
+Eigenmind relies on external APIs for LLM generation and cloud ingestion, and Qdrant itself requires an API key (set below) before it can be started in Step 4. App-level secrets are read from environment variables, which a `.env` file at the project root provides.
 
-### Option A — `.env` file (recommended for local dev)
+### `.env` file
 
 Copy the template and fill in your values:
 
@@ -85,33 +85,23 @@ QDRANT_API_KEY=your_generated_qdrant_api_key_here
 # HF_TOKEN=...   # only if you need a gated local LLM
 ```
 
-### Option B — Streamlit secrets (recommended for deployments)
+To create the first account on a fresh install, also set `APP_USERNAME` and
+`APP_PASSWORD`: they bootstrap `user_data/users.json` the first time the app
+starts, and are ignored once that file exists.
 
-```toml
-# .streamlit/secrets.toml
+### Legacy `.streamlit/secrets.toml` (deprecated)
 
-# Scaleway (Required for /ask/)
-SCALEWAY_API_KEY = "your_scaleway_api_key_here"
+Older deployments kept their secrets in `.streamlit/secrets.toml` (or
+`~/.streamlit/secrets.toml`). The app still reads it, as plain TOML, as a
+fallback for any secret the environment doesn't set — **environment variables
+take precedence** — and logs a deprecation warning when it does. A `[USERS]`
+table in it still bootstraps `user_data/users.json` on first run.
 
-# SharePoint (Optional: For SharePoint ingestion)
-SHAREPOINT_CLIENT_ID = "your_azure_client_id"
-SHAREPOINT_CLIENT_SECRET = "your_azure_client_secret"
+Move these values to `.env`: support for this file will be removed along with
+Streamlit (see `docs/MIGRATION_PLAN.md`).
 
-# Multi-user accounts (optional; bootstraps user_data/users.json on first run)
-[USERS]
-alice = "alice_password"
-bob   = "bob_password"
-```
-
-When both sources are present, `st.secrets` takes precedence over `.env` — with one
-exception: the background ontology jobs (domain discovery, build agent) resolve
-`SCALEWAY_API_KEY` through `cogmaps.config.scaleway_api_key()`, which reads the
-environment first and only falls back to `st.secrets` when the variable is unset.
-Keep both values identical if you define the key in both places.
-
-> **`QDRANT_API_KEY` always needs a `.env` file**, even if you pick Option B for
-> the app's own secrets — `docker-compose.yml` reads it directly via shell/`.env`
-> substitution (Docker Compose's own mechanism), not through `st.secrets`.
+> **`QDRANT_API_KEY` always needs a `.env` file** — `docker-compose.yml` reads it
+> directly via shell/`.env` substitution (Docker Compose's own mechanism).
 
 ### Managing users and admins
 

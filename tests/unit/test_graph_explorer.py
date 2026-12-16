@@ -197,3 +197,52 @@ def test_explore_survives_a_supported_diversity_failure(tmp_path):
     with patch.object(SimilarityGraph, "supported_diversity", side_effect=RuntimeError("LP failed")):
         ranked = _explore(points, tmp_path).ranked_chunks
     assert all("supported_diversity" not in c["methods"] for c in ranked)
+
+
+def test_explore_returns_graph_data_matching_the_rendered_graphs(tmp_path):
+    from unittest.mock import MagicMock, patch
+
+    from cogmaps.graph.explorer import GraphExplorer
+
+    rng = np.random.default_rng(1)
+    centers = rng.normal(size=(2, 6))
+    points = [SimpleNamespace(id=100 + i, vector=centers[i % 2] + 0.1 * rng.normal(size=6),
+                              payload={"text": f"<b>t{i}</b>", "filename": f"f{i % 3}", "chunk_number": i})
+              for i in range(12)]
+    embedder = MagicMock()
+    embedder.encode_query.return_value = centers[0]
+    explorer = GraphExplorer(nlp=MagicMock(return_value=[]), store=MagicMock(), embedder=embedder)
+    with patch("cogmaps.graph.explorer.explore_graph_with_initial_set", return_value=(points, {100, 102})):
+        art = explorer.explore("c", "q", output_dir=str(tmp_path))
+
+    graph = art.graph
+    assert graph is not None and art.methods_graph is not None
+    prompt, *chunks = graph.nodes
+    assert (prompt.id, prompt.kind, prompt.text) == (-1, "prompt", "q")
+    assert [n.id for n in chunks] == list(range(12))
+    # Raw text in the data (escaping is the renderer's job); escaped in the HTML tooltip.
+    assert {n.text for n in chunks} == {f"<b>t{i}</b>" for i in range(12)}
+    page = Path(art.graph_html).read_text()
+    assert "<b>t0" not in page
+    assert "\\u0026lt;b\\u0026gt;t0" in page  # "&lt;b&gt;t0", with pyvis's JSON escaping of "&"
+    assert {n.color for n in chunks} == set(art.document_colors.values())
+    ids = {n.id for n in graph.nodes}
+    assert all(e.source in ids and e.target in ids for e in graph.edges)
+    prompt_edges = {e.target for e in graph.edges if e.source == -1}
+    assert all(e.weight is None for e in graph.edges if e.source == -1)
+    assert len(prompt_edges) == 2
+    assert all(0 < e.weight <= 1 + 1e-9 for e in graph.edges if e.source != -1)
+    # The methods graph holds exactly the ranked chunks, each with its methods.
+    method_nodes = [n for n in art.methods_graph.nodes if n.kind == "chunk"]
+    assert len(method_nodes) == len(art.ranked_chunks)
+    assert all(n.methods for n in method_nodes)
+    assert len(art.eigenvalues) == 12
+    assert art.eigenvalues == sorted(art.eigenvalues)
+
+
+def test_explore_without_artifacts_has_no_graph_data(tmp_path):
+    rng = np.random.default_rng(0)
+    points = [SimpleNamespace(id=i, vector=rng.normal(size=4),
+                              payload={"text": f"t{i}", "filename": "f"}) for i in range(6)]
+    art = _explore(points, tmp_path)
+    assert art.graph is None and art.methods_graph is None and art.eigenvalues == []

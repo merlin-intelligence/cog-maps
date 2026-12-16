@@ -1,13 +1,22 @@
 """Single source of truth for constants and env-based secrets.
 
 All other modules read from here instead of redefining their own constants.
-Secrets (SCALEWAY_API_KEY, ...) are read from environment variables only — never hard-coded.
+Secrets (SCALEWAY_API_KEY, ...) are read from the environment (and ``.env``) through
+:func:`secret` — never hard-coded. A legacy ``.streamlit/secrets.toml`` is still read
+as a fallback while deployments move their secrets to ``.env``.
 """
 from __future__ import annotations
 
+import functools
 import logging
 import os
 from pathlib import Path
+from typing import Any
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10: no stdlib TOML reader
+    tomllib = None
 
 try:
     from dotenv import load_dotenv
@@ -156,6 +165,56 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+# Where Streamlit reads its secrets: the user-level file, overridden by the
+# project-level one. Read here as plain TOML so no front end needs Streamlit.
+_LEGACY_SECRETS_PATHS = (
+    Path.home() / ".streamlit" / "secrets.toml",
+    Path(".streamlit") / "secrets.toml",
+)
+
+
+@functools.cache
+def _legacy_secrets() -> dict[str, Any]:
+    """Values from a legacy ``.streamlit/secrets.toml``, if any (deprecated)."""
+    merged: dict[str, Any] = {}
+    for path in _LEGACY_SECRETS_PATHS:
+        if not path.is_file():
+            continue
+        if tomllib is None:
+            logging.getLogger(__name__).warning(
+                "Ignoring %s: reading it needs Python 3.11+. Move its values to .env.", path
+            )
+            continue
+        try:
+            with open(path, "rb") as f:
+                merged.update(tomllib.load(f))
+        except (OSError, tomllib.TOMLDecodeError) as e:
+            logging.getLogger(__name__).warning("Could not read %s: %s", path, e)
+            continue
+        logging.getLogger(__name__).warning(
+            "Reading secrets from %s, which is deprecated: move them to .env "
+            "(environment variables take precedence).", path
+        )
+    return merged
+
+
+def secret(name: str) -> str:
+    """A secret from the environment, else from a legacy secrets.toml, else ``""``."""
+    value = os.getenv(name, "").strip()
+    if value:
+        return value
+    legacy = _legacy_secrets().get(name)
+    if isinstance(legacy, (str, int, float)) and not isinstance(legacy, bool):
+        return str(legacy).strip()
+    return ""
+
+
+def legacy_secret_table(name: str) -> dict[str, Any]:
+    """A TOML table (e.g. ``[USERS]``) from a legacy secrets.toml, or ``{}``."""
+    table = _legacy_secrets().get(name)
+    return dict(table) if isinstance(table, dict) else {}
+
+
 def qdrant_host() -> str:
     return os.getenv("QDRANT_HOST", "").strip() or "localhost"
 
@@ -200,29 +259,13 @@ def chat_max_tokens() -> int:
 
 
 def scaleway_api_key() -> str:
-    """Scaleway Generative APIs key from env or st.secrets (or empty string if not set)."""
-    key = os.getenv("SCALEWAY_API_KEY", "").strip()
-    if not key:
-        try:
-            import streamlit as st
-            if "SCALEWAY_API_KEY" in st.secrets:
-                return str(st.secrets["SCALEWAY_API_KEY"]).strip()
-        except Exception:
-            pass
-    return key
+    """Scaleway Generative APIs key (or empty string if not set)."""
+    return secret("SCALEWAY_API_KEY")
 
 
 def mistral_api_key() -> str:
-    """Mistral AI API key from env or st.secrets (or empty string if not set)."""
-    key = os.getenv("MISTRAL_API_KEY", "").strip()
-    if not key:
-        try:
-            import streamlit as st
-            if "MISTRAL_API_KEY" in st.secrets:
-                return str(st.secrets["MISTRAL_API_KEY"]).strip()
-        except Exception:
-            pass
-    return key
+    """Mistral AI API key (or empty string if not set)."""
+    return secret("MISTRAL_API_KEY")
 
 
 def mistral_api_base() -> str | None:
@@ -333,18 +376,8 @@ def ollama_models() -> list[str]:
 
 
 def sharepoint_credentials() -> tuple[str, str]:
-    """SharePoint OAuth credentials from st.secrets if available, else env."""
-    client_id = os.getenv("SHAREPOINT_CLIENT_ID", "").strip()
-    client_secret = os.getenv("SHAREPOINT_CLIENT_SECRET", "").strip()
-    try:
-        import streamlit as st
-        if "SHAREPOINT_CLIENT_ID" in st.secrets:
-            client_id = st.secrets["SHAREPOINT_CLIENT_ID"]
-        if "SHAREPOINT_CLIENT_SECRET" in st.secrets:
-            client_secret = st.secrets["SHAREPOINT_CLIENT_SECRET"]
-    except Exception:
-        pass
-    return client_id, client_secret
+    """SharePoint OAuth ``(client_id, client_secret)`` (empty strings if not set)."""
+    return secret("SHAREPOINT_CLIENT_ID"), secret("SHAREPOINT_CLIENT_SECRET")
 
 
 def ocr_available() -> bool:

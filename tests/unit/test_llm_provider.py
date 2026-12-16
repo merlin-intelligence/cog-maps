@@ -6,23 +6,18 @@ from litellm.types.utils import Choices, Message, ModelResponse
 
 from cogmaps import config
 from cogmaps.rag.llm_clients import MistralClient, OllamaClient, ScalewayClient, build_llm_client
-from cogmaps.ui.components import SidebarState
+from cogmaps.services.settings import LLMSettings
 
 
-def _state(**overrides) -> SidebarState:
+def _settings(**overrides) -> LLMSettings:
     base = {
-        "qdrant_host": "localhost",
-        "qdrant_port": 6333,
-        "is_connected": True,
-        "selected_device": "cpu",
-        "llm_provider": "scaleway",
-        "llm_model": "llama-3.3-70b-instruct",
+        "provider": "scaleway",
+        "model": "llama-3.3-70b-instruct",
         "scaleway_api_key": "key",
         "ollama_host": "http://localhost:11434",
-        "llm_ready": True,
     }
     base.update(overrides)
-    return SidebarState(**base)
+    return LLMSettings(**base)
 
 
 # ── config.llm_provider ──
@@ -121,14 +116,14 @@ def test_ollama_client_strips_trailing_slash_from_host():
 # ── build_llm_client factory ──
 
 def test_build_llm_client_selects_ollama():
-    client = build_llm_client(_state(llm_provider="ollama", llm_model="qwen2.5:7b"))
+    client = build_llm_client(_settings(provider="ollama", model="qwen2.5:7b"))
     assert isinstance(client, OllamaClient)
     assert client.model == "qwen2.5:7b"
 
 
 def test_build_llm_client_defaults_to_scaleway():
-    client = build_llm_client(_state(llm_provider="scaleway", llm_model="llama-3.3-70b-instruct",
-                                      scaleway_api_key="secret-key"))
+    client = build_llm_client(_settings(provider="scaleway", model="llama-3.3-70b-instruct",
+                                         scaleway_api_key="secret-key"))
     assert isinstance(client, ScalewayClient)
     assert client.model == "llama-3.3-70b-instruct"
     assert client.api_key == "secret-key"
@@ -194,8 +189,8 @@ def test_ollama_client_strips_inline_think_block(monkeypatch):
 # ── MistralClient & provider routing ──
 
 def test_build_llm_client_selects_mistral():
-    client = build_llm_client(_state(llm_provider="mistral", llm_model="mistral-large-4",
-                                     mistral_api_key="mistral-secret"))
+    client = build_llm_client(_settings(provider="mistral", model="mistral-large-4",
+                                        mistral_api_key="mistral-secret"))
     assert isinstance(client, MistralClient)
     assert client.model == "mistral-large-4"
     assert client.litellm_model == "mistral/mistral-large-4"

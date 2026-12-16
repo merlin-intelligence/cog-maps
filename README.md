@@ -62,8 +62,8 @@ cogmaps/                      importable package
 ├── rag/                      RAG answer-generation — hybrid retrieval + LLM call (isolated
 │                             from the Chat page), Scaleway/Ollama chat clients
 ├── graph/                    graph visualization — Qdrant-based BFS exploration + the
-│                             GraphExplorer pipeline (HTML graphs, eigenvalue plot, Excel
-│                             export); graph math itself lives in the `eigenmind` package
+│                             GraphExplorer pipeline (graph data and HTML, eigenvalues and plot,
+│                             Excel export); graph math itself lives in the `eigenmind` package
 │                             (see below)
 ├── core/                     embeddings, chunking, corpus analysis
 ├── connectors/                Google Drive, SharePoint
@@ -72,7 +72,10 @@ cogmaps/                      importable package
 ├── ontology/                   ontology building — OLAF/MCP agent loop, build job runner,
 │                             reasoning, merging & editing agents, domain discovery, search agent, Oxigraph client,
 │                             graph view, cleanup, seed ontologies
-└── ui/                          Streamlit-only code (auth, components, styles)
+├── auth/                     user accounts, login, rate limiting, per-user collection access
+├── services/                 what the front ends share: process-wide models and job runners,
+│                             cached backend reads, LLM settings, ingestion and ontology job launches
+└── ui/                       Streamlit-only code (session-bound auth, sidebar, components, styles)
 
 streamlit_app.py            entry point — `streamlit run streamlit_app.py`
 pages/                      Streamlit multipage navigation (/add files to your corpus/, /analyze corpus/, /ask/, /navigate your experience/, /explore ontology/, /build ontology/, /manage/)
@@ -99,7 +102,7 @@ CLI ingestion:
 cogmaps-ingest directories.txt my_collection --device cpu
 ```
 
-Secrets come from `.env` or `.streamlit/secrets.toml` (see `.env.example`).
+Secrets come from `.env` (see `.env.example`). A legacy `.streamlit/secrets.toml` is still read as a fallback, but is deprecated.
 The HuggingFace token is **never** hard-coded — set `HF_TOKEN` in your env if
 you need a gated local LLM.
 

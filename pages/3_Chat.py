@@ -104,7 +104,7 @@ def _run_query() -> None:
         try:
             qdrant_col = col_map[collection_name]
             embedder = get_embedder(sb.selected_device)
-            llm = build_llm_client(sb)
+            llm = build_llm_client(sb.llm)
 
             result = answer_question(
                 store=store,

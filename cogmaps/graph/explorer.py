@@ -1,7 +1,8 @@
 """Graph-based RAG pipeline.
 
 :class:`GraphExplorer` builds the artifacts shown by the Graph Explorer page:
-HTML graphs, eigenvalue plot, ranked chunks, Excel export. Does NOT call the LLM.
+the graphs (as data, and as HTML), eigenvalues and their plot, ranked chunks,
+Excel export. Does NOT call the LLM.
 """
 from __future__ import annotations
 
@@ -55,6 +56,40 @@ logger = logging.getLogger(__name__)
 # ───────────────────────────────────────────────
 
 @dataclass
+class GraphNode:
+    """A node of a rendered graph: the prompt (id ``-1``) or a retrieved chunk.
+
+    ``text`` and ``filename`` are raw corpus content: escape them before
+    inserting them into HTML.
+    """
+    id: int
+    label: str
+    kind: str  # "prompt" or "chunk"
+    text: str
+    color: str
+    size: int | None = None
+    filename: str | None = None
+    chunk_number: object = None
+    # Selection methods that picked this chunk (methods graph only).
+    methods: list[str] = field(default_factory=list)
+
+
+@dataclass
+class GraphEdge:
+    source: int
+    target: int
+    # Cosine similarity; ``None`` for a link from the prompt to a chunk it retrieved first.
+    weight: float | None = None
+
+
+@dataclass
+class GraphData:
+    """Nodes and edges of a graph, as drawn: pruned for legibility, with colors and sizes."""
+    nodes: list[GraphNode] = field(default_factory=list)
+    edges: list[GraphEdge] = field(default_factory=list)
+
+
+@dataclass
 class ExplorerArtifacts:
     """Files and data produced by :meth:`GraphExplorer.explore`."""
     graph_html: str
@@ -64,6 +99,11 @@ class ExplorerArtifacts:
     excel_path: str
     ranked_chunks: list[dict] = field(default_factory=list)
     document_colors: dict[str, str] = field(default_factory=dict)
+    # The data behind ``graph_html`` / ``methods_html`` (None when artifacts aren't rendered).
+    graph: GraphData | None = None
+    methods_graph: GraphData | None = None
+    # Sorted eigenvalues of the normalized Laplacian (empty when artifacts aren't rendered).
+    eigenvalues: list[float] = field(default_factory=list)
 
 
 def _generate_filename_from_prompt(prompt: str, extension: str = ".html") -> str:
@@ -222,14 +262,22 @@ def _query_utilities(graph: SimilarityGraph, query_vector: list[float]) -> np.nd
     return np.clip(graph.embedding_matrix @ (q / norm), 0.0, None)
 
 
-def _plot_laplacian_spectrum(graph: SimilarityGraph, output_filename_base: str) -> str:
+def _laplacian_spectrum(graph: SimilarityGraph) -> np.ndarray:
+    """Sorted eigenvalues of the graph's normalized Laplacian."""
+    return np.linalg.eigvalsh(graph.laplacian())
+
+
+def _plot_laplacian_spectrum(
+    graph: SimilarityGraph, output_filename_base: str, eigenvalues: np.ndarray | None = None,
+) -> str:
     """Save the first 20 eigenvalues of the normalized Laplacian as a PNG; return its path.
 
     Replaces ``SimilarityGraph.eigenvalue_analysis``, removed in eigenmind 0.2.
     Uses a bare ``Figure`` rather than pyplot, whose global state is not
-    thread-safe under Streamlit.
+    thread-safe in a multi-threaded server.
     """
-    eigenvalues = np.linalg.eigvalsh(graph.laplacian())
+    if eigenvalues is None:
+        eigenvalues = _laplacian_spectrum(graph)
     zero_multiplicity = int(np.sum(eigenvalues < 1e-3))
     n_to_plot = min(20, len(eigenvalues))
     xs = range(1, n_to_plot + 1)
@@ -245,6 +293,9 @@ def _plot_laplacian_spectrum(graph: SimilarityGraph, output_filename_base: str) 
     path = f"{output_filename_base}_eigenvalues.png"
     fig.savefig(path)
     return path
+
+
+_PROMPT_NODE_ID = -1
 
 
 class GraphExplorer:
@@ -304,10 +355,15 @@ class GraphExplorer:
         if graph.n > 0 and logger.isEnabledFor(logging.INFO):
             logger.info("Similarity graph tau=%.4f %s", graph.threshold, graph.summary())
 
-        # 1. Main graph HTML
-        main_html, document_colors = (
-            self._render_main_graph(graph, prompt, initial_point_ids, output_dir)
-            if render_artifacts else ("", {})
+        # 1. Main graph
+        main_graph, document_colors = (
+            self._main_graph_data(graph, prompt, initial_point_ids)
+            if render_artifacts else (None, {})
+        )
+        main_html = (
+            self._render_pyvis(main_graph, prompt, _PHYSICS, _generate_filename_from_prompt(prompt, ".html"),
+                               output_dir, weight_attr="width")
+            if main_graph is not None else ""
         )
 
         # 2. Eigenmind 0.2 selection mechanisms
@@ -332,23 +388,31 @@ class GraphExplorer:
             logger.warning("Supported Diversity failed; skipping it.", exc_info=True)
             diversity_indices = set()
 
-        # Eigenvalue plot (generated when render_artifacts=True)
+        # Eigenvalues and their plot (when render_artifacts=True)
         eig_path = ""
+        eigenvalues: list[float] = []
         if render_artifacts and graph.n > 0:
             base = os.path.join(output_dir, _generate_filename_from_prompt(prompt, ""))
             try:
-                eig_path = _plot_laplacian_spectrum(graph, base)
+                spectrum = _laplacian_spectrum(graph)
+                eigenvalues = [float(v) for v in spectrum]
+                eig_path = _plot_laplacian_spectrum(graph, base, spectrum)
             except Exception:
                 logger.warning("Eigenvalue plot failed; skipping it.", exc_info=True)
 
-        # 3. Methods graph HTML
-        methods_html = (
-            self._render_methods_graph(
+        # 3. Methods graph
+        methods_graph = (
+            self._methods_graph_data(
                 graph, prompt, initial_point_ids,
                 spectral_indices, bridge_indices, diversity_indices,
-                output_dir,
             )
-            if render_artifacts else ""
+            if render_artifacts else None
+        )
+        methods_html = (
+            self._render_pyvis(methods_graph, prompt, _METHODS_PHYSICS,
+                               _generate_filename_from_prompt(prompt, "_methods.html"), output_dir,
+                               weight_attr="value")
+            if methods_graph is not None else ""
         )
 
         # 4. Consensus ranking
@@ -373,42 +437,41 @@ class GraphExplorer:
             excel_path=excel_path,
             ranked_chunks=ranked_chunks,
             document_colors=document_colors,
+            graph=main_graph,
+            methods_graph=methods_graph,
+            eigenvalues=eigenvalues,
         )
 
-    # ─── private rendering helpers ─────────────────────────────────
+    # ─── private graph-building and rendering helpers ──────────────
 
-    def _render_main_graph(
-        self, graph: SimilarityGraph, prompt: str, initial_ids: set, output_dir: str,
-    ) -> tuple[str, dict[str, str]]:
-        path = os.path.join(output_dir, _generate_filename_from_prompt(prompt, ".html"))
-        net = Network(height="900px", width="100%", notebook=False, directed=False,
-                      bgcolor=GRAPH_BG_COLOR, font_color=GRAPH_TEXT_COLOR)
-        prompt_node_id = -1
-        # pyvis renders `title` as HTML in the node tooltip — escape both the
-        # user's prompt and the corpus text below, or a crafted document could
-        # execute JS for anyone who hovers the node (stored XSS).
-        net.add_node(prompt_node_id, label="PROMPT", title=html.escape(prompt), shape="box",
-                     color=PROMPT_NODE_COLOR,
-                     font={"color": GRAPH_PROMPT_TEXT_COLOR, "size": 28},
-                     widthConstraint={"minimum": 140}, heightConstraint={"minimum": 60})
+    @staticmethod
+    def _prompt_node(prompt: str) -> GraphNode:
+        return GraphNode(id=_PROMPT_NODE_ID, label="PROMPT", kind="prompt", text=prompt,
+                         color=PROMPT_NODE_COLOR)
 
+    def _main_graph_data(
+        self, graph: SimilarityGraph, prompt: str, initial_ids: set,
+    ) -> tuple[GraphData, dict[str, str]]:
+        """Every retrieved chunk, colored by document, linked to its top neighbors."""
         unique_files = sorted({p.payload.get("filename") for p in graph.points})
         file_color = {fn: DOCUMENT_COLORS[i % len(DOCUMENT_COLORS)] for i, fn in enumerate(unique_files)}
         degrees = np.sum(graph.W > 0, axis=1)
         sizes = _scale_node_sizes(degrees)
 
-        node_ids, labels, titles, colors, prompt_edges = [], [], [], [], []
+        data = GraphData(nodes=[self._prompt_node(prompt)])
+        prompt_edges = []
         for i, pid in enumerate(graph.ordered_ids):
             p = graph.id_to_point[pid]
-            node_ids.append(i)
-            labels.append(str(i))
-            safe_filename = html.escape(str(p.payload.get("filename", "N/A")))
-            safe_text = html.escape(str(p.payload.get("text", "N/A")))
-            titles.append(f"File: {safe_filename}\n\n{safe_text}")
-            colors.append(file_color.get(p.payload.get("filename"), "#97c2fc"))
+            data.nodes.append(GraphNode(
+                id=i, label=str(i), kind="chunk",
+                text=str(p.payload.get("text", "N/A")),
+                filename=str(p.payload.get("filename", "N/A")),
+                chunk_number=p.payload.get("chunk_number"),
+                color=file_color.get(p.payload.get("filename"), "#97c2fc"),
+                size=sizes[i],
+            ))
             if pid in initial_ids:
-                prompt_edges.append((prompt_node_id, i))
-        net.add_nodes(node_ids, label=labels, title=titles, color=colors, size=sizes)
+                prompt_edges.append(GraphEdge(_PROMPT_NODE_ID, i))
 
         # Prune for visualization: keep top 5 neighbors per node
         n = graph.n
@@ -423,35 +486,22 @@ class GraphExplorer:
         vis_mask = vis_mask | vis_mask.T
         W_vis = np.where(vis_mask, graph.W, 0)
 
-        net.set_options(json.dumps(_PHYSICS))
         rows, cols = np.where(np.triu(W_vis) > 0)
-        edges = list(prompt_edges)
-        for r, c in zip(rows, cols, strict=True):
-            edges.append((int(r), int(c), float(W_vis[r, c])))
-        net.add_edges(edges)
-        net.save_graph(path)
-        _freeze_physics_after_stabilization(path)
-        return path, file_color
+        data.edges = prompt_edges + [
+            GraphEdge(int(r), int(c), float(W_vis[r, c])) for r, c in zip(rows, cols, strict=True)
+        ]
+        return data, file_color
 
-    def _render_methods_graph(
+    def _methods_graph_data(
         self, graph: SimilarityGraph, prompt: str, initial_ids: set,
         spectral_indices: set[int], bridge_indices: set[int], diversity_indices: set[int],
-        output_dir: str,
-    ) -> str:
-        path = os.path.join(output_dir, _generate_filename_from_prompt(prompt, "_methods.html"))
-        net = Network(height="900px", width="100%", notebook=False, directed=False,
-                      bgcolor=GRAPH_BG_COLOR, font_color=GRAPH_TEXT_COLOR)
-        prompt_node_id = -1
-        net.add_node(prompt_node_id, label="PROMPT", title=html.escape(prompt), shape="box",
-                     color=PROMPT_NODE_COLOR,
-                     font={"color": GRAPH_PROMPT_TEXT_COLOR, "size": 28},
-                     widthConstraint={"minimum": 140}, heightConstraint={"minimum": 60})
-
+    ) -> GraphData:
+        """Only the chunks a selection method picked, colored by method."""
         relevant = spectral_indices | bridge_indices | diversity_indices
         ordered_relevant = sorted(relevant)
 
         # Prune for visualization: keep top 3 neighbors per node, same idea as
-        # _render_main_graph. "Relevant" nodes are pre-selected as the most
+        # _main_graph_data. "Relevant" nodes are pre-selected as the most
         # central/connected ones, so an unpruned graph would link nearly every
         # pair, rendering as one illegible clump.
         vis_edges: dict[tuple[int, int], float] = {}
@@ -469,6 +519,7 @@ class GraphExplorer:
         ])
         sizes = dict(zip(ordered_relevant, _scale_node_sizes(degrees), strict=True))
 
+        data = GraphData(nodes=[self._prompt_node(prompt)])
         for idx in ordered_relevant:
             p = graph.id_to_point[graph.ordered_ids[idx]]
             if idx in spectral_indices:
@@ -486,20 +537,53 @@ class GraphExplorer:
                 methods.append("semantic_bridge")
             if idx in diversity_indices:
                 methods.append("supported_diversity")
-            # See _render_main_graph: pyvis titles render as HTML, so corpus
-            # text must be escaped to avoid stored XSS.
-            safe_filename = html.escape(str(p.payload.get("filename", "N/A")))
-            safe_text = html.escape(str(p.payload.get("text", "N/A")))
-            title = (f"File: {safe_filename}\n"
-                     f"Method: {', '.join(methods)}\n\n{safe_text}")
-            net.add_node(int(idx), label=str(idx), title=title, color=color, size=sizes[idx])
+            data.nodes.append(GraphNode(
+                id=int(idx), label=str(idx), kind="chunk",
+                text=str(p.payload.get("text", "N/A")),
+                filename=str(p.payload.get("filename", "N/A")),
+                chunk_number=p.payload.get("chunk_number"),
+                color=color, size=sizes[idx], methods=methods,
+            ))
 
-        for idx in ordered_relevant:
-            if graph.ordered_ids[idx] in initial_ids:
-                net.add_edge(prompt_node_id, int(idx))
-        for (a, b), sim in vis_edges.items():
-            net.add_edge(int(a), int(b), value=sim)
-        net.set_options(json.dumps(_METHODS_PHYSICS))
+        data.edges = [
+            GraphEdge(_PROMPT_NODE_ID, int(idx))
+            for idx in ordered_relevant if graph.ordered_ids[idx] in initial_ids
+        ] + [GraphEdge(int(a), int(b), sim) for (a, b), sim in vis_edges.items()]
+        return data
+
+    @staticmethod
+    def _render_pyvis(
+        data: GraphData, prompt: str, options: dict, filename: str, output_dir: str, *, weight_attr: str,
+    ) -> str:
+        """Write ``data`` as a standalone pyvis/vis-network HTML page; return its path.
+
+        ``weight_attr`` is the vis-network edge attribute the similarity drives:
+        ``"width"`` (fixed thickness) or ``"value"`` (scaled thickness).
+        """
+        path = os.path.join(output_dir, filename)
+        net = Network(height="900px", width="100%", notebook=False, directed=False,
+                      bgcolor=GRAPH_BG_COLOR, font_color=GRAPH_TEXT_COLOR)
+        # pyvis renders `title` as HTML in the node tooltip — escape both the
+        # user's prompt and the corpus text, or a crafted document could
+        # execute JS for anyone who hovers the node (stored XSS).
+        net.add_node(_PROMPT_NODE_ID, label="PROMPT", title=html.escape(prompt), shape="box",
+                     color=PROMPT_NODE_COLOR,
+                     font={"color": GRAPH_PROMPT_TEXT_COLOR, "size": 28},
+                     widthConstraint={"minimum": 140}, heightConstraint={"minimum": 60})
+        for node in data.nodes:
+            if node.kind == "prompt":
+                continue
+            title = f"File: {html.escape(node.filename or '')}\n"
+            if node.methods:
+                title += f"Method: {', '.join(node.methods)}\n"
+            title += f"\n{html.escape(node.text)}"
+            net.add_node(node.id, label=node.label, title=title, color=node.color, size=node.size)
+        for edge in data.edges:
+            if edge.weight is None:
+                net.add_edge(edge.source, edge.target)
+            else:
+                net.add_edge(edge.source, edge.target, **{weight_attr: edge.weight})
+        net.set_options(json.dumps(options))
         net.save_graph(path)
         _freeze_physics_after_stabilization(path)
         return path

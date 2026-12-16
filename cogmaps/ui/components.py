@@ -1,47 +1,51 @@
-"""Reusable Streamlit components: sidebar, NLP loader, embedder cache, misc UI helpers."""
+"""Reusable Streamlit components: sidebar, LLM impacts footer and small UI helpers.
+
+Shared resources and cached backend reads live in :mod:`cogmaps.services`;
+they are re-exported here so the pages keep their imports.
+"""
 from __future__ import annotations
 
 import html
 import logging
-import os
 from dataclasses import dataclass
 
-import nltk
-import requests
-import spacy
 import streamlit as st
-import torch
-from spacy.cli import download as spacy_download
 
+from cogmaps.auth import users
 from cogmaps.config import (
     MISTRAL_MODELS,
     SCALEWAY_MODELS,
     llm_provider,
     ollama_host,
     ollama_models,
-    oxigraph_url,
     qdrant_host,
     qdrant_port,
 )
 from cogmaps.config import mistral_api_key as env_mistral_key
 from cogmaps.config import scaleway_api_key as env_scaleway_key
-from cogmaps.core.embeddings import EmbeddingModel
 from cogmaps.core.llm_impacts import LLMCallImpact
-from cogmaps.ontology.cleanup import list_all_graphs
-from cogmaps.ontology.oxigraph_client import is_reachable
-from cogmaps.ontology.seeds import SeedInfo, list_seeds
-from cogmaps.ontology.store import OntologyJobStore
-from cogmaps.qdrant.store import QdrantStore
-from cogmaps.ui.auth import (
-    UserDBError,
-    current_user,
-    hash_password,
-    is_admin,
-    load_user_db,
-    logout,
-    save_user_db,
-    verify_password,
+from cogmaps.services.backend import (  # noqa: F401  (re-exported for the pages)
+    clear_collection_caches,
+    clear_oxigraph_caches,
+    collection_documents,
+    collection_filenames,
+    oxigraph_graphs,
+    oxigraph_reachable,
+    oxigraph_seeds,
+    qdrant_reachable,
 )
+from cogmaps.services.resources import (  # noqa: F401  (re-exported for the pages)
+    get_embedder,
+    load_nlp,
+    ontology_job_store,
+)
+from cogmaps.services.settings import (  # noqa: F401  (re-exported for the pages)
+    LLMSettings,
+    detect_devices,
+    list_ollama_models,
+    provider_label,
+)
+from cogmaps.ui.auth import UserDBError, current_user, is_admin, logout
 
 logger = logging.getLogger(__name__)
 
@@ -59,117 +63,16 @@ class SidebarState:
     llm_ready: bool
     mistral_api_key: str = ""
 
-
-@st.cache_resource
-def load_nlp():
-    """Load (and download on demand) the spaCy English model used by the graph explorer."""
-    try:
-        model = spacy.load("en_core_web_sm")
-    except OSError:
-        spacy_download("en_core_web_sm")
-        model = spacy.load("en_core_web_sm")
-    nltk.download("stopwords", quiet=True)
-    return model
-
-
-@st.cache_resource
-def get_embedder(device: str) -> EmbeddingModel:
-    """Process-wide cached embedding model.
-
-    Streamlit's ``cache_resource`` keeps a single instance per (device,) key for the
-    lifetime of the server process — shared across all sessions and users. Do not
-    ``release()`` the returned instance; let the cache own its lifecycle.
-    """
-    return EmbeddingModel(device=device)
-
-
-@st.cache_resource
-def ontology_job_store() -> OntologyJobStore:
-    """The ontology jobs store, one per server process, shared by the pages.
-
-    Opening a store marks the jobs still running as interrupted: a page must
-    never open its own while another page's jobs run.
-    """
-    os.makedirs("user_data", exist_ok=True)
-    return OntologyJobStore(os.path.join("user_data", "jobs.db"))
-
-
-@st.cache_data(ttl=10, show_spinner=False)
-def _qdrant_reachable(host: str, port: int) -> bool:
-    """Cached Qdrant reachability check so every page click doesn't open a fresh TCP probe."""
-    return QdrantStore.is_reachable(host, port)
-
-
-# ── Shared backend caches ─────────────────────────────────────────────
-# One cached function per backend read, shared by every page, so that a page
-# changing the data clears the cache all the other pages read too.
-
-@st.cache_data(ttl=10, show_spinner=False)
-def oxigraph_reachable() -> bool:
-    """Cached Oxigraph reachability check, like :func:`_qdrant_reachable`."""
-    return is_reachable(oxigraph_url())
-
-
-@st.cache_data(ttl=15, show_spinner=False)
-def oxigraph_graphs() -> list[str]:
-    """All non-empty named graphs in Oxigraph (empty when Oxigraph is unreachable)."""
-    return list_all_graphs()
-
-
-@st.cache_data(ttl=30, show_spinner=False)
-def oxigraph_seeds(qdrant_host: str, qdrant_port: int) -> list[SeedInfo]:
-    """The seed ontologies with their size and indexed entity count."""
-    return list_seeds(QdrantStore(qdrant_host, qdrant_port).client)
-
-
-def clear_oxigraph_caches() -> None:
-    """Call after adding, changing or deleting an ontology or a seed graph."""
-    oxigraph_graphs.clear()
-    oxigraph_seeds.clear()
-
-
-@st.cache_data(ttl=60, max_entries=32, show_spinner=False)
-def collection_filenames(qdrant_host: str, qdrant_port: int, collection: str) -> list[str]:
-    """Distinct filenames in a Qdrant collection, sorted, so reruns don't re-scroll every chunk."""
-    return sorted(QdrantStore(qdrant_host, qdrant_port).existing_filenames(collection))
-
-
-@st.cache_data(ttl=120, max_entries=4, show_spinner=False)
-def collection_documents(qdrant_host: str, qdrant_port: int, collection: str, max_docs: int):
-    """Documents reconstructed from a collection's chunks (heavy: few entries kept)."""
-    return QdrantStore(qdrant_host, qdrant_port).all_documents(collection, max_documents=max_docs)
-
-
-def clear_collection_caches() -> None:
-    """Call after ingesting into, deleting from or deleting a Qdrant collection."""
-    collection_filenames.clear()
-    collection_documents.clear()
-
-
-def _detect_devices() -> list[str]:
-    devices = ["cpu"]
-    if torch.cuda.is_available():
-        devices.insert(0, "cuda")
-    if torch.backends.mps.is_available():
-        devices.insert(0, "mps")
-    return devices
-
-
-def list_ollama_models(host: str) -> list[str]:
-    """Return the models installed on a local Ollama server.
-
-    Queries ``GET /api/tags``. Returns an empty list if the server is unreachable
-    (which the caller treats as "Ollama offline").
-    """
-    try:
-        resp = requests.get(f"{host.rstrip('/')}/api/tags", timeout=2)
-        resp.raise_for_status()
-        models = sorted(m["name"] for m in resp.json().get("models", []))
-        logger.debug("Ollama models at %s: %s", host, models)
-        return models
-    except (requests.RequestException, ValueError, KeyError) as e:
-        logger.warning("Ollama unreachable at %s: %s", host, e)
-        return []
+    @property
+    def llm(self) -> LLMSettings:
+        """The LLM selection, as the core expects it."""
+        return LLMSettings(
+            provider=self.llm_provider,
+            model=self.llm_model,
+            scaleway_api_key=self.scaleway_api_key,
+            mistral_api_key=self.mistral_api_key,
+            ollama_host=self.ollama_host,
+        )
 
 
 def _render_llm_settings() -> tuple[str, str, str, str, str, bool]:
@@ -186,13 +89,6 @@ def _render_llm_settings() -> tuple[str, str, str, str, str, bool]:
 
     scaleway_key = env_scaleway_key()
     mistral_key = env_mistral_key()
-    try:
-        if "SCALEWAY_API_KEY" in st.secrets:
-            scaleway_key = st.secrets["SCALEWAY_API_KEY"]
-        if "MISTRAL_API_KEY" in st.secrets:
-            mistral_key = str(st.secrets["MISTRAL_API_KEY"]).strip()
-    except Exception:
-        pass
 
     providers = ["scaleway", "mistral", "ollama"]
     labels = {
@@ -291,12 +187,12 @@ def render_sidebar() -> SidebarState:
             port = qdrant_port()
             st.caption(f"qdrant: `{host}:{port}`")
 
-        is_connected = _qdrant_reachable(host, int(port))
+        is_connected = qdrant_reachable(host, int(port))
         cls, txt = ("online", "qdrant online") if is_connected else ("offline", "qdrant offline")
         st.markdown(f'<div class="status-pill {cls}">{txt}</div>', unsafe_allow_html=True)
 
         st.markdown("---")
-        device = st.selectbox("embedding device", _detect_devices())
+        device = st.selectbox("embedding device", detect_devices())
 
         st.markdown("---")
         provider, model, api_key, mistral_key, ollama_host_url, llm_ready = _render_llm_settings()
@@ -330,22 +226,14 @@ def render_sidebar() -> SidebarState:
             confirm_p = st.text_input("confirm new password", type="password", key="cp_confirm",
                                       label_visibility="collapsed", placeholder="confirm new password")
             if st.button("update password", use_container_width=True):
-                if not old_p or not new_p or not confirm_p:
-                    st.error("Fill all fields.")
-                elif new_p != confirm_p:
-                    st.error("New passwords don't match.")
+                try:
+                    users.change_password(user, old_p, new_p, confirm_p)
+                except users.PasswordChangeError as e:
+                    st.error(str(e))
+                except UserDBError as e:
+                    st.error(f"Could not update password: {e}")
                 else:
-                    try:
-                        db = load_user_db()
-                    except UserDBError as e:
-                        st.error(f"Could not update password: {e}")
-                    else:
-                        if verify_password(old_p, db["users"].get(user, "")):
-                            db["users"][user] = hash_password(new_p)
-                            save_user_db(db)
-                            st.success("Password updated!")
-                        else:
-                            st.error("Incorrect current password.")
+                    st.success("Password updated!")
 
         st.markdown(
             '<p style="font-family:\'DM Mono\',monospace;font-size:0.6rem;'
@@ -365,18 +253,6 @@ def render_sidebar() -> SidebarState:
         llm_ready=llm_ready,
         mistral_api_key=mistral_key,
     )
-
-
-_PROVIDER_LABELS = {
-    "scaleway": "Scaleway",
-    "mistral": "Mistral",
-    "ollama": "Ollama",
-}
-
-
-def provider_label(provider: str) -> str:
-    """Display name of an LLM provider id (e.g. ``"scaleway"`` → ``"Scaleway"``)."""
-    return _PROVIDER_LABELS.get(provider, provider.capitalize())
 
 
 def empty_state(icon: str, message: str) -> None:

@@ -4,17 +4,22 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import tempfile
-import uuid
 from collections.abc import Callable
 
 import streamlit as st
 
 from cogmaps.config import ocr_available, sharepoint_credentials
-from cogmaps.jobs.runner import JobRunner
-from cogmaps.jobs.store import JobStore
 from cogmaps.qdrant.store import QdrantStore
+from cogmaps.services.ingest import (
+    SUPPORTED_UPLOAD_EXTENSIONS,
+    download_dir_for,
+    history_file_path,
+    parse_gdrive_folder_id,
+    save_uploads,
+    submit_ingestion_job,
+)
+from cogmaps.services.resources import job_store
 from cogmaps.ui.auth import (
     check_password,
     current_user,
@@ -52,19 +57,6 @@ try:
     SHAREPOINT_AVAILABLE = True
 except ImportError:
     SHAREPOINT_AVAILABLE = False
-
-
-# ── Module-level singletons (one per server process, shared across sessions) ──
-
-@st.cache_resource
-def _job_store() -> JobStore:
-    os.makedirs("user_data", exist_ok=True)
-    return JobStore(os.path.join("user_data", "jobs.db"))
-
-
-@st.cache_resource
-def _job_runner(qdrant_host: str, qdrant_port: int) -> JobRunner:
-    return JobRunner(_job_store(), qdrant_host, qdrant_port)
 
 
 # ── Page setup ────────────────────────────────────────────────────────
@@ -134,57 +126,21 @@ ocr_html = (badge("semantic_bridge", text="✓ OCR active")
             else badge("sim", text="⚠ OCR inactive — check dependencies & TESSDATA_PREFIX"))
 st.markdown(f"<p>{ocr_html}</p>", unsafe_allow_html=True)
 
-def _safe_path_component(name: str) -> str:
-    """Reduce a value to something safe to embed as a filesystem path segment.
-
-    ``collection_name`` (typed by the user, or read back from an existing
-    Qdrant collection) is never a full path, but a name containing ``/`` or
-    ``..`` would otherwise let ``os.path.join``/f-string interpolation escape
-    the intended user/collection directory.
-    """
-    name = re.sub(r"[\\/]", "_", (name or "").strip())
-    if not name or set(name) <= {"."}:
-        name = "collection"
-    return name
-
-
-user_dir = os.path.join("user_data", current_user())
-os.makedirs(user_dir, exist_ok=True)
-history_file = os.path.join(user_dir, f"history_{_safe_path_component(qdrant_col_name)}.txt")
+history_file = history_file_path(current_user(), qdrant_col_name)
 
 
 # ── Job helpers ───────────────────────────────────────────────────────
 
 def _submit_job(dirs_content: bytes) -> str:
-    """Persist the dirs file, create a DB record, enqueue it, return job_id."""
-    job_id = str(uuid.uuid4())
-    job_dir = os.path.join("user_data", current_user(), "jobs")
-    os.makedirs(job_dir, exist_ok=True)
-    dirs_path = os.path.join(job_dir, f"{job_id}.txt")
-    with open(dirs_path, "wb") as f:
-        f.write(dirs_content)
-    _job_store().create_job(
-        job_id=job_id,
-        collection=qdrant_col_name,
-        directories_file=dirs_path,
+    """Queue an ingestion of the listed directories into the selected collection; return job_id."""
+    return submit_ingestion_job(
+        username=current_user(),
+        qdrant_collection=qdrant_col_name,
+        directories=dirs_content,
         device=sb.selected_device,
-        history_file=history_file,
+        qdrant_host=sb.qdrant_host,
+        qdrant_port=sb.qdrant_port,
     )
-    _job_runner(sb.qdrant_host, sb.qdrant_port).submit(job_id)
-    return job_id
-
-
-def _safe_upload_filename(name: str) -> str:
-    """Reduce a client-supplied filename to a bare basename with no path components.
-
-    ``uf.name`` comes straight from the multipart upload and is not trustworthy;
-    this guards against a crafted name like ``../../../etc/cron.d/x`` being used
-    to write files outside ``upload_dir``.
-    """
-    name = os.path.basename((name or "").replace("\\", "/")).strip()
-    if not name or set(name) <= {"."}:
-        name = f"unnamed_{uuid.uuid4().hex[:8]}"
-    return name
 
 
 def _activate_job(job_id: str) -> None:
@@ -200,7 +156,7 @@ def _render_job_status() -> None:
     job_id = st.session_state.get("active_job_id")
     if not job_id:
         return
-    job = _job_store().get_job(job_id)
+    job = job_store().get_job(job_id)
     if not job:
         return
 
@@ -218,7 +174,7 @@ def _render_job_status() -> None:
 
     # Stream new log lines incrementally
     last_rowid = st.session_state.get("log_cursor", 0)
-    new_entries = _job_store().get_logs(job_id, after_rowid=last_rowid)
+    new_entries = job_store().get_logs(job_id, after_rowid=last_rowid)
     if new_entries:
         rowids, messages = zip(*new_entries, strict=True)
         st.session_state["log_cursor"] = rowids[-1]
@@ -245,7 +201,7 @@ def _render_job_status() -> None:
 # session has no active_job_id (e.g. user reconnected after a tab closure),
 # offer to reattach to the running job.
 if "active_job_id" not in st.session_state:
-    latest = _job_store().latest_job_for(qdrant_col_name)
+    latest = job_store().latest_job_for(qdrant_col_name)
     if latest and latest["status"] in ("running", "pending"):
         st.info(
             f"An ingestion is already running for **{collection_name}** "
@@ -262,9 +218,7 @@ st.markdown("---")
 
 def _remote_download_and_ingest(downloader: Callable[[str], None]) -> None:
     """Download from a remote source (sync, with live feedback), then submit ingestion as a background job."""
-    user_corpus = os.path.join("downloaded_corpus", current_user())
-    os.makedirs(user_corpus, exist_ok=True)
-    download_dir = os.path.join(user_corpus, _safe_path_component(collection_name))
+    download_dir = download_dir_for(current_user(), collection_name)
 
     downloader(download_dir)
 
@@ -276,7 +230,7 @@ def _remote_download_and_ingest(downloader: Callable[[str], None]) -> None:
 
 # ══ LOCAL DIRECTORIES ══════════════════════════════════════════════════
 if ingestion_source == "Local Directories":
-    _SUPPORTED_EXTS = ["pdf", "docx", "xlsx", "csv", "pptx", "txt", "md"]
+    _SUPPORTED_EXTS = list(SUPPORTED_UPLOAD_EXTENSIONS)
     _FORMATS_NOTE = "Supported formats: PDF, DOCX, XLSX, CSV, PPTX, TXT, MD."
 
     _local_mode_options = ["Upload files"]
@@ -326,15 +280,11 @@ if ingestion_source == "Local Directories":
         )
         if st.button("▶ start embedding", type="primary"):
             if uploaded_files and collection_name:
-                upload_dir = os.path.join(
-                    "user_data", current_user(), "uploads", _safe_path_component(collection_name)
-                )
-                os.makedirs(upload_dir, exist_ok=True)
                 try:
-                    for uf in uploaded_files:
-                        safe_name = _safe_upload_filename(uf.name)
-                        with open(os.path.join(upload_dir, safe_name), "wb") as fh:
-                            fh.write(uf.getvalue())
+                    upload_dir = save_uploads(
+                        current_user(), collection_name,
+                        ((uf.name, uf.getvalue()) for uf in uploaded_files),
+                    )
                     job_id = _submit_job(upload_dir.encode("utf-8"))
                     _activate_job(job_id)
                     st.rerun()
@@ -407,9 +357,7 @@ elif ingestion_source == "Google Drive":
             info_box("Share the Drive folder with your service account email (Viewer).")
 
         if st.button("▶ download & embed", type="primary"):
-            m = re.search(r"folders/([a-zA-Z0-9_-]+)", gdrive_folder_id or "")
-            if m:
-                gdrive_folder_id = m.group(1)
+            gdrive_folder_id = parse_gdrive_folder_id(gdrive_folder_id)
 
             if gdrive_folder_id and secrets_file and collection_name:
                 secrets_content = secrets_file.getvalue()

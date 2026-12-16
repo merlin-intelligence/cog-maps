@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import os
 import tempfile
-import uuid
 from pathlib import Path
 
 import pandas as pd
@@ -13,7 +12,6 @@ import streamlit as st
 from cogmaps.config import (
     ONTOLOGY_TOOLCALL_MODELS,
     domain_discovery_model,
-    model_provider,
     oxigraph_url,
 )
 from cogmaps.core.llm_impacts import LLMCallImpact, record_llm_impacts
@@ -37,7 +35,6 @@ from cogmaps.ontology.editing_agent import ask as edit_ask
 from cogmaps.ontology.graph import build_pyvis_html
 from cogmaps.ontology.olaf_config import (
     alignment_path_for,
-    collection_ontology_ids,
     export_oxigraph_ontology_ttl,
     has_ontology_content,
     list_backups,
@@ -50,13 +47,24 @@ from cogmaps.ontology.olaf_config import (
 )
 from cogmaps.ontology.prompts import format_domain_guidelines
 from cogmaps.ontology.runner import (
-    OntologyJobRunner,
     build_domain_mode,
     build_seed_ids,
     chunk_collections_for,
     final_export,
 )
 from cogmaps.qdrant.store import QdrantStore
+from cogmaps.services.ontology_jobs import (
+    JOB_KINDS,
+    api_key_env_for,
+    api_key_for,
+    collection_ontologies,
+    launch_build,
+    launch_copy,
+    launch_merge,
+    launch_reasoning,
+    ontology_busy,
+    ontology_sources,
+)
 from cogmaps.ui.auth import check_password, is_admin, list_visible_collections
 from cogmaps.ui.components import (
     clear_oxigraph_caches,
@@ -73,12 +81,7 @@ from cogmaps.ui.components import (
 )
 from cogmaps.ui.styles import apply_global_styles
 
-# ── Module-level singletons (one per server process, shared across sessions) ──
-
-@st.cache_resource
-def _ontology_job_runner(qdrant_host: str, qdrant_port: int) -> OntologyJobRunner:
-    return OntologyJobRunner(ontology_job_store(), qdrant_host, qdrant_port)
-
+# ── Page-level caches ──────────────────────────────────────────────────
 
 @st.cache_data(ttl=15, show_spinner=False)
 def _oxigraph_ttl(ontology_id: str, url: str) -> str | None:
@@ -121,11 +124,11 @@ sb = render_sidebar()
 
 
 def _api_key_for(model: str) -> str:
-    return sb.mistral_api_key if model_provider(model) == "mistral" else sb.scaleway_api_key
+    return api_key_for(model, sb.llm)
 
 
 def _missing_key_env(model: str) -> str:
-    return "MISTRAL_API_KEY" if model_provider(model) == "mistral" else "SCALEWAY_API_KEY"
+    return api_key_env_for(model)
 
 section_header("/build ontology/", "construct your knowledge model")
 
@@ -156,12 +159,7 @@ _default_ontology_id = sanitize_ontology_id(qdrant_col)
 _NEW_ONTOLOGY = "+ new ontology"
 _ontology_key = f"ontology_{qdrant_col}"
 _graphs = oxigraph_graphs()
-_ontology_ids = list(dict.fromkeys([
-    _default_ontology_id,
-    *collection_ontology_ids(qdrant_col, _graphs),
-    # also those of builds not exported yet (running, or failed before their first concept)
-    *ontology_job_store().ontology_ids_for(qdrant_col),
-]))
+_ontology_ids = collection_ontologies(qdrant_col, _graphs)
 # Set by a build launch (once the selectbox is drawn, its value can't change in that run).
 if _launched := st.session_state.pop(f"{_ontology_key}_next", None):
     st.session_state[_ontology_key] = _launched
@@ -210,7 +208,7 @@ st.caption(f"ontology id: `{ontology_id}`" + (" — repeated builds on this onto
 
 # The ontologies that can be merged: those of every collection the user can see → their collection.
 _collection_labels = {qname: label for label, qname in _visible}
-_source_ontologies = {oid: qname for _, qname in _visible for oid in collection_ontology_ids(qname, _graphs)}
+_source_ontologies = ontology_sources([qname for _, qname in _visible], _graphs)
 
 filenames = collection_filenames(sb.qdrant_host, sb.qdrant_port, qdrant_col)
 
@@ -218,7 +216,7 @@ filenames = collection_filenames(sb.qdrant_host, sb.qdrant_port, qdrant_col)
 
 # Builds, merges, copies to edit and reasoning runs each have their own active job, shown in their
 # own section of the page: "build", "merge" or "edit" above the results, "reasoning" in the Reasoning section.
-_JOB_KINDS = {"build": "ontology build", "merge": "merge", "edit": "copy", "reasoning": "reasoning"}
+_JOB_KINDS = JOB_KINDS
 
 
 def _active_job_key(job_type: str) -> str:
@@ -568,18 +566,12 @@ def _render_build() -> None:
             if not selected_docs:
                 st.warning("Select at least one document.")
             else:
-                job_id = str(uuid.uuid4())
-                ontology_job_store().create_job(
-                    job_id=job_id,
-                    collection=qdrant_col,
-                    ontology_id=ontology_id,
-                    doc_filenames=selected_docs,
-                    llm_provider=model_provider(model),
-                    llm_model=model,
-                    use_domain_discovery=domain_mode != "none",
-                    options={"seed_ids": selected_seeds, "domain_mode": domain_mode},
+                job_id = launch_build(
+                    qdrant_host=sb.qdrant_host, qdrant_port=sb.qdrant_port,
+                    collection=qdrant_col, ontology_id=ontology_id,
+                    doc_filenames=selected_docs, model=model,
+                    domain_mode=domain_mode, seed_ids=selected_seeds,
                 )
-                _ontology_job_runner(sb.qdrant_host, sb.qdrant_port).submit(job_id)
                 _activate_job(job_id, "build")
                 # A new ontology is now one of the collection's: select it.
                 st.session_state[f"{_ontology_key}_next"] = ontology_id
@@ -629,28 +621,13 @@ def _render_merge_form() -> None:
     if not _api_key_for(model):
         st.warning(f"Set {_missing_key_env(model)} to run the merging agent with `{model}`.")
     elif st.button("▶ launch merge", type="primary"):
-        job_id = str(uuid.uuid4())
-        ontology_job_store().create_job(
-            job_id=job_id,
-            collection=qdrant_col,
-            ontology_id=ontology_id,
-            doc_filenames=[],
-            llm_provider=model_provider(model),
-            llm_model=model,
-            job_type="merge",
-            options={
-                "reference": reference, "other": other,
-                "reference_collection": _source_ontologies[reference],
-                "other_collection": _source_ontologies[other],
-                "min_confidence": min_confidence,
-                # What the reasoning on the merged ontology works with.
-                "seed_ids": list(dict.fromkeys(
-                    seed for oid in (reference, other)
-                    for seed in build_seed_ids(ontology_job_store(), _source_ontologies[oid], oid)
-                )),
-            },
+        job_id = launch_merge(
+            qdrant_host=sb.qdrant_host, qdrant_port=sb.qdrant_port,
+            collection=qdrant_col, ontology_id=ontology_id,
+            reference=reference, reference_collection=_source_ontologies[reference],
+            other=other, other_collection=_source_ontologies[other],
+            model=model, min_confidence=min_confidence,
         )
-        _ontology_job_runner(sb.qdrant_host, sb.qdrant_port).submit(job_id)
         _activate_job(job_id, "merge")
         st.session_state[f"{_ontology_key}_next"] = ontology_id
         st.rerun()
@@ -711,22 +688,11 @@ def _render_edit_form() -> None:
         "ones to apply. Changes keep the links to the source chunks and the semantic search up to date."
     )
     if st.button("▶ create the copy", type="primary"):
-        job_id = str(uuid.uuid4())
-        source_collection = _source_ontologies[source]
-        ontology_job_store().create_job(
-            job_id=job_id,
-            collection=qdrant_col,
-            ontology_id=ontology_id,
-            doc_filenames=[],
-            llm_provider="",
-            llm_model="",
-            job_type="edit",
-            options={
-                "source": source, "source_collection": source_collection,
-                "seed_ids": build_seed_ids(ontology_job_store(), source_collection, source),
-            },
+        job_id = launch_copy(
+            qdrant_host=sb.qdrant_host, qdrant_port=sb.qdrant_port,
+            collection=qdrant_col, ontology_id=ontology_id,
+            source=source, source_collection=_source_ontologies[source],
         )
-        _ontology_job_runner(sb.qdrant_host, sb.qdrant_port).submit(job_id)
         _activate_job(job_id, "edit")
         st.session_state[f"{_ontology_key}_next"] = ontology_id
         st.rerun()
@@ -993,27 +959,17 @@ def _render_reasoning() -> None:
             else "seeds: none (the last build used no seed ontology)"
         )
 
-        latest = ontology_job_store().latest_job_for(qdrant_col, ontology_id=ontology_id)
-        busy = latest is not None and latest["status"] in ("running", "pending")
+        busy = ontology_busy(qdrant_col, ontology_id)
         if not _api_key_for(reasoning_model):
             st.warning(f"Set {_missing_key_env(reasoning_model)} to run the reasoning agent with `{reasoning_model}`.")
         elif st.button("▶ launch reasoning", type="primary", disabled=busy,
                        help="A job is already running for this ontology." if busy else None):
-            job_id = str(uuid.uuid4())
-            ontology_job_store().create_job(
-                job_id=job_id,
-                collection=qdrant_col,
-                ontology_id=ontology_id,
-                doc_filenames=[],
-                llm_provider=model_provider(reasoning_model),
-                llm_model=reasoning_model,
-                job_type="reasoning",
-                options={
-                    "max_rounds": int(max_rounds), "fix_orphans": fix_orphans, "dedup": dedup,
-                    "enrich_disjointness": enrich, "infer": infer, "review_inferences": infer and review,
-                },
+            job_id = launch_reasoning(
+                qdrant_host=sb.qdrant_host, qdrant_port=sb.qdrant_port,
+                collection=qdrant_col, ontology_id=ontology_id, model=reasoning_model,
+                max_rounds=int(max_rounds), fix_orphans=fix_orphans, dedup=dedup,
+                enrich_disjointness=enrich, infer=infer, review_inferences=review,
             )
-            _ontology_job_runner(sb.qdrant_host, sb.qdrant_port).submit(job_id)
             _activate_job(job_id, "reasoning")
             st.rerun()
 
