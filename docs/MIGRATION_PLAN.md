@@ -1,0 +1,279 @@
+# Plan de migration : Streamlit → FastAPI + React
+
+Objectif : remplacer l'interface Streamlit par une application web au rendu
+professionnel et maintenable sur la durée : une API FastAPI et un front React en
+TypeScript. Le cœur métier (ingestion, RAG, graphe, ontologie) ne change pas.
+
+## Pourquoi React plutôt que HTMX
+
+Les deux options donnent un bon rendu. React l'emporte sur les critères « qualité » et
+« durée de vie » pour cette app :
+
+- **Interfaces riches.** Les chats avec historique, l'application et l'annulation de
+  changements d'ontologie, les graphes interactifs, le suivi de jobs en direct et les
+  formulaires à plusieurs étapes sont plus simples à bien faire en React qu'avec des
+  fragments HTML renvoyés par le serveur.
+- **Écosystème.** Composants accessibles prêts à l'emploi (shadcn/ui + Radix),
+  graphiques, visualisation de graphes, gestion des données serveur (TanStack Query).
+  Peu de briques sont à écrire nous-mêmes.
+- **Durabilité.** Une API typée (schémas Pydantic, OpenAPI) avec des types TypeScript
+  générés : une modification côté API casse la compilation du front au lieu de casser
+  l'écran en production. L'API pourra aussi servir à d'autres clients (scripts,
+  intégrations).
+- **Recrutement et contributions.** React + TypeScript est le standard le plus répandu.
+
+Coût : deux bases de code (Python et TypeScript), un build Node, et une migration un
+peu plus longue qu'en HTMX.
+
+## Principes
+
+1. **Le cœur ne bouge pas.** `cogmaps/core`, `graph`, `ontology`, `rag`, `qdrant`,
+   `pipelines`, `connectors` n'importent pas Streamlit et restent tels quels.
+2. **Migration page par page.** Streamlit (`:8501`) et la nouvelle app (`:8000`)
+   tournent en parallèle jusqu'à la bascule. Chaque page migrée est utilisable seule.
+3. **La logique sort des pages.** Ce qui vit aujourd'hui dans `pages/*.py` passe dans
+   une couche `services/` testable. Les routes API sont minces : validation, droits,
+   appel du service.
+4. **La sécurité est vérifiée par l'API, à chaque requête.** Le droit d'accès à une
+   collection, les droits admin et les chemins locaux sont vérifiés côté serveur.
+   Ce que le front masque n'est jamais une protection.
+5. **Le contrat API est la source de vérité.** Chaque route a des schémas Pydantic en
+   entrée et en sortie, et les types TypeScript en sont générés.
+
+## Stack cible
+
+| Couche | Choix | Rôle |
+|---|---|---|
+| API | FastAPI + Pydantic v2, uvicorn | Routes JSON, schémas, OpenAPI |
+| Langage front | TypeScript (strict) | |
+| Build | Vite | Serveur de dev, build statique |
+| Routage | React Router | Une URL par page et par onglet |
+| Données serveur | TanStack Query | Cache, rechargement, polling des jobs |
+| Composants | shadcn/ui (Radix) + Tailwind CSS | Composants accessibles, code dans le repo, thème par variables CSS |
+| Formulaires | react-hook-form + zod | Validation côté client |
+| Graphiques | Recharts ou ECharts | Remplacent matplotlib sur /analyze corpus/ |
+| Graphes | vis-network (déjà dans `lib/`) via un composant React | Remplace les HTML pyvis |
+| Types API | `openapi-typescript` + `openapi-fetch` | Client typé généré depuis l'OpenAPI |
+| Tests front | Vitest + Testing Library ; Playwright pour les parcours clés | |
+| Qualité | ESLint, Prettier, `tsc --noEmit` | |
+| Node | **Node 24 LTS** (la machine de dev a Node 18, en fin de vie et trop ancien pour Vite) | Build uniquement, pas en production |
+
+## Décisions à valider avant la phase 1
+
+| # | Sujet | Proposition |
+|---|---|---|
+| D1 | Front | **React + TypeScript + Vite** (validé). |
+| D2 | Design | Reprendre l'identité actuelle (palette crème/rouille, Playfair Display, DM Mono, cf. `cogmaps/ui/styles.py`) en tokens Tailwind et en thème shadcn. Faire valider 2 ou 3 écrans clés (layout, /ask/, /build ontology/) avant de migrer les pages. Une maquette Figma est possible mais pas obligatoire. |
+| D3 | Authentification | **Cookie de session `HttpOnly`** avec un identifiant opaque, et sessions stockées côté serveur. Pas de JWT dans `localStorage` (exposé en cas de XSS). Front et API servis depuis la **même origine**, donc pas de CORS en production. |
+| D4 | Processus | **Un seul worker uvicorn.** Les files de jobs, le modèle d'embedding sur GPU et la limitation des tentatives de connexion sont en mémoire du processus. Passer à plusieurs workers demanderait une vraie file (Redis/RQ) : hors périmètre. |
+| D5 | Service du front | En production, FastAPI sert le build statique (`frontend/dist`) avec un fallback vers `index.html` pour le routage. Un seul service à déployer. nginx devant pour le HTTPS. |
+| D6 | Langue de l'UI | Garder l'anglais actuel. Prévoir `react-i18next` dès le départ si une version française est envisagée. |
+
+## État actuel
+
+| Élément | Taille | Dépendance à Streamlit |
+|---|---|---|
+| `pages/` (7 pages) | ~2 960 lignes | Totale : à réécrire |
+| `streamlit_app.py` | 63 lignes | Navigation + page d'accueil |
+| `cogmaps/ui/components.py` | 491 lignes | Barre latérale, caches `st.cache_*`, singletons |
+| `cogmaps/ui/auth.py` | 296 lignes | Hachage, base utilisateurs et droits : **réutilisables**. Formulaire de connexion et `st.session_state` : à réécrire |
+| `cogmaps/ui/styles.py` | 213 lignes | CSS injecté : sert de base aux tokens du thème |
+| `cogmaps/config.py` | 3 fonctions | Lecture de `st.secrets` en secours de l'environnement |
+| `cogmaps/jobs/runner.py` | 1 import | Importe `get_embedder` depuis `cogmaps.ui.components` |
+| `cogmaps/rag/llm_clients.py` | duck typing | Reçoit `SidebarState` (dataclass UI) |
+| `cogmaps/graph/explorer.py` | sorties | Produit des fichiers HTML pyvis et un PNG matplotlib, pas des données |
+
+Atouts existants : les jobs longs (ingestion, construction d'ontologie) tournent déjà
+en arrière-plan avec un stockage SQLite (`JobStore`, `OntologyJobStore`) qui conserve
+la progression et les logs. Il suffit de les exposer par l'API.
+
+
+## Architecture cible
+
+```
+cogmaps/
+  services/              # couche métier pour l'UI, aucun import web
+    resources.py         # embedder, spaCy, stores, runners : singletons du processus
+    cache.py             # cache TTL (remplace st.cache_data)
+    backend.py           # lectures Qdrant/Oxigraph en cache
+    settings.py          # LLMSettings (remplace SidebarState)
+    ingest.py  ontology_jobs.py  (puis collections.py, corpus.py, graphs.py…)
+  auth/
+    users.py             # base utilisateurs, hachage, rate limit, droits (ex-ui/auth.py)
+  api/
+    app.py               # app FastAPI, middlewares, lifespan, service du front
+    deps.py              # current_user, require_admin, require_collection_access
+    sessions.py          # store de sessions côté serveur
+    schemas/             # modèles Pydantic d'entrée et de sortie
+    routers/             # auth, me, settings, collections, ask, graphs, corpus,
+                         # ingest, jobs, ontologies, ontology_jobs
+frontend/
+  package.json  vite.config.ts  tsconfig.json
+  src/
+    api/                 # client généré depuis l'OpenAPI + hooks TanStack Query
+    components/ui/       # composants shadcn (thème CogMaps)
+    components/          # composants métier : ChatThread, JobProgress, GraphView...
+    features/            # un dossier par page : ask/, manage/, ingest/...
+    routes.tsx
+    main.tsx
+```
+
+En dev : `uvicorn cogmaps.api.app:app --reload` (port 8000) et `npm run dev` (Vite,
+port 5173, qui redirige `/api` vers 8000).
+En production : `npm run build`, puis `uvicorn cogmaps.api.app:app --workers 1` sert
+l'API sous `/api` et le front sous `/`.
+
+## Phase 0 : découplage (aucun changement visible) — ✅ faite
+
+But : que le cœur et les services ne dépendent plus de Streamlit. L'app Streamlit
+continue de fonctionner à l'identique.
+
+- [x] `cogmaps/services/resources.py` : `get_embedder`, `load_nlp`, `job_store`,
+      `job_runner`, `ontology_job_store`, `ontology_job_runner`. Singletons de
+      processus protégés par un verrou (une seule construction même en cas d'appels
+      simultanés), au lieu de `st.cache_resource` et des singletons des pages.
+- [x] `cogmaps/services/cache.py` : cache TTL maison, thread-safe, qui renvoie des
+      copies comme `st.cache_data` (pas de nouvelle dépendance).
+      `cogmaps/services/backend.py` : les lectures Qdrant/Oxigraph mises en cache et
+      leurs invalidations (`clear_collection_caches`, `clear_oxigraph_caches`).
+- [x] `cogmaps/jobs/runner.py` : importe `get_embedder` depuis `services.resources`.
+- [x] `cogmaps/config.py` : plus d'import de Streamlit. `secret(name)` lit
+      l'environnement, puis un ancien `.streamlit/secrets.toml` lu en TOML brut, avec
+      un avertissement de dépréciation. Priorité unifiée : **l'environnement d'abord**
+      (avant, la barre latérale et SharePoint privilégiaient `secrets.toml`).
+      Documentation mise à jour.
+- [x] `LLMSettings` (`services/settings.py`) remplace `SidebarState` côté cœur ;
+      `build_llm_client` le prend en paramètre. `SidebarState.llm` fait le pont.
+- [x] `cogmaps/auth/users.py` : comptes, hachage, rate limit, `authenticate`,
+      `change_password`, droits et collections, avec le nom d'utilisateur en
+      paramètre. `cogmaps/ui/auth.py` n'est plus qu'une couche de session Streamlit.
+      `APP_USERNAME`/`APP_PASSWORD` peuvent maintenant venir de `.env`.
+- [x] Logique sortie des pages : `services/ingest.py` (noms de fichiers sûrs,
+      uploads, dossiers de téléchargement, soumission des jobs) et
+      `services/ontology_jobs.py` (lancement des builds, merges, copies et
+      reasoning ; ontologies disponibles). Les calculs de /analyze corpus/ étaient
+      déjà dans `core/corpus_analysis.py`.
+- [x] `graph/explorer.py` : `ExplorerArtifacts` expose `graph`, `methods_graph`
+      (nœuds et arêtes) et `eigenvalues`. Les HTML sont produits à partir de ces
+      données et restent identiques octet par octet.
+- [x] Tests : `test_auth_users.py`, `test_services_core.py`, `test_services_jobs.py`,
+      données du graphe ; `test_auth.py` et `test_llm_provider.py` adaptés.
+- [x] CI GitHub Actions (`.github/workflows/ci.yml`) : `ruff` + `pytest`.
+
+Critère de fin atteint : `grep -r streamlit cogmaps/ --include=*.py` ne trouve plus
+rien hors de `cogmaps/ui/` (sauf la mention du fichier legacy `.streamlit/secrets.toml`
+dans `config.py`).
+
+Reste dans les pages jusqu'à leur migration : les caches propres à une page
+(`_oxigraph_ttl`, `_pyvis_graph_html`, `_cached_explorer_html`…) et l'état de session
+(conversations, curseurs de logs), qui seront refaits côté API en phase 2.
+
+## Phase 1 : socle API + front
+
+**API**
+
+- [ ] Dépendances : `fastapi`, `uvicorn[standard]`, `python-multipart`.
+- [ ] `api/app.py` : routes sous `/api`, gestion d'erreurs au format JSON uniforme
+      (`{"error": {"code", "message"}}`), journalisation via `logging_config`, service
+      de `frontend/dist` avec fallback SPA.
+- [ ] Sessions côté serveur (`api/sessions.py`) : en mémoire, indexées par un
+      identifiant aléatoire, expiration après 8 h d'inactivité (comme aujourd'hui).
+      Cookie `HttpOnly`, `SameSite=Lax`, `Secure` en production. Nouvel identifiant à
+      chaque connexion.
+- [ ] `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me` (utilisateur,
+      admin ou non). Rate limit existant, mise à niveau des anciens hachages.
+- [ ] Protection CSRF : en-tête personnalisé obligatoire (`X-CogMaps-CSRF`, jeton de
+      session) sur toute requête qui modifie quelque chose.
+- [ ] Dépendances `current_user`, `require_admin`, `require_collection_access`.
+- [ ] **Comportement sans utilisateur configuré** : aujourd'hui l'accès est libre si
+      `users.json` est vide. À conserver uniquement si `COGMAPS_DEV=1`. Sinon, refuser
+      l'accès (fail closed).
+- [ ] `GET/PUT /api/settings` : fournisseur et modèle LLM, device d'embedding ; hôte
+      et port Qdrant modifiables par les admins seulement (protection SSRF actuelle).
+      `GET /api/status` : état de Qdrant et d'Oxigraph.
+- [ ] Tests `TestClient` : connexion, expiration, CSRF, accès refusés (non connecté,
+      non admin, collection d'un autre utilisateur).
+
+**Front**
+
+- [ ] Initialiser `frontend/` : Vite + React + TypeScript strict, ESLint, Prettier,
+      Vitest, Tailwind, shadcn/ui.
+- [ ] Thème : tokens (couleurs, typographie, espacements, rayons) tirés de
+      `styles.py`, appliqués aux composants shadcn. Polices auto-hébergées.
+- [ ] Génération du client API (`npm run gen:api` depuis `/openapi.json`), plus un
+      contrôle en CI que les types générés sont à jour.
+- [ ] Layout : navigation latérale (les 7 sections), en-tête (utilisateur,
+      déconnexion, état des services), panneau **Réglages** (remplace la barre
+      latérale Streamlit), notifications (toasts), pages d'erreur et 404.
+- [ ] Écran de connexion, redirection sur `401`, message clair à l'expiration.
+- [ ] Composants transverses : `PageHeader`, `CollectionPicker`, `DataTable` (tri,
+      pagination), `ConfirmDialog`, `EmptyState`, `JobProgress` (barre, statut, logs
+      incrémentaux), `ChatThread`, `LlmImpactsFooter`, `DownloadButton`.
+- [ ] Page d'accueil.
+- [ ] CI : `tsc`, lint, tests, build.
+- [ ] Validation du design (D2) sur l'accueil et le layout avant la phase 2.
+
+## Phase 2 : migration des pages
+
+Ordre : de la plus simple à la plus complexe. Chaque page est validée en la comparant
+avec la version Streamlit.
+
+| Ordre | Page | Taille | Points d'attention |
+|---|---|---|---|
+| 1 | **/manage/** (`7_Manage.py`) | S | Tableaux, confirmations de suppression, droits sur collections, ontologies et seeds. Sert à valider tout le modèle (API, types générés, Query, composants). |
+| 2 | **/ask/** (`3_Chat.py`) | M | Appel LLM de plusieurs secondes : route `def` (threadpool) et état de chargement. **Streaming de la réponse en SSE** dès cette page si le client LLM le permet. Footer des impacts LLM, export. |
+| 3 | **/explore graphs/** (`4_Graph_Explorer.py`) | M | Calcul long. Rendu **natif** du graphe avec vis-network à partir des données (cf. phase 0). Les onglets méthodes, valeurs propres et chunks deviennent des composants. Fichiers HTML et Excel toujours téléchargeables par une route authentifiée. |
+| 4 | **/analyze corpus/** (`2_Corpus_Analysis.py`) | M | L'API renvoie des données, les graphiques sont rendus côté front (types de documents, tailles, topics, quasi-doublons). Le nuage de mots reste une image générée côté serveur. Cache par collection. |
+| 5 | **/enrich corpus/** (`1_Ingest.py`) | L | Upload multiple avec progression (`multipart`, limites de taille). Suivi des jobs par polling (`refetchInterval` 2 s) et logs incrémentaux via `after_rowid`. Chemins locaux réservés aux admins. **Google Drive OAuth** : voir les risques. SharePoint. |
+| 6 | **/explore ontology/** (`5_Ontology_Explorer.py`) | L | Quatre onglets routés (ask, browse, SPARQL, seeds). La conversation (`SearchConversation`) est stockée côté serveur par session. Éditeur SPARQL avec coloration (CodeMirror). Explorateur d'ontologie : iframe dans un premier temps, version native en phase 4. |
+| 7 | **/build ontology/** (`6_Ontology_Building.py`) | XL | ~1 100 lignes, à découper en sous-pages : `/build`, `/merge`, `/edit`, `/reasoning`, `/backups`. Découverte de domaine et blueprint, chat d'édition avec application et annulation, sauvegardes et restauration, vue Turtle (CodeMirror en lecture seule) et vue graphe, impacts LLM rafraîchis toutes les 5 s. |
+
+Pour chaque page :
+
+- [ ] Schémas Pydantic, routes API, logique dans `services/`.
+- [ ] Contrôle d'accès sur chaque route, et tests API (succès, refus, saisie invalide).
+- [ ] Écrans React avec états de chargement, d'erreur et de liste vide.
+- [ ] Tests de composants sur les parties à logique (chat, jobs, formulaires).
+- [ ] Recette comparée avec la page Streamlit.
+- [ ] Une PR par page.
+
+Ajouter les tests Playwright au fil de l'eau, sur les parcours critiques : connexion,
+question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
+
+## Phase 3 : bascule
+
+- [ ] Build du front en CI. Remplacer `cogmaps.service.template` par un service
+      uvicorn (port 8000, 1 worker), avec nginx devant pour le HTTPS et des timeouts
+      adaptés aux requêtes longues et au SSE.
+- [ ] Période d'observation avec Streamlit encore disponible en secours.
+- [ ] Supprimer : `streamlit_app.py`, `pages/`, `cogmaps/ui/`, `.streamlit/`, la
+      dépendance `streamlit` (dans `pyproject.toml` et `requirements.txt`), et `pyvis`
+      s'il n'est plus utilisé.
+- [ ] Mettre à jour `README.md`, `docs/ARCHITECTURE_AND_INSTALLATION_GUIDE.md`,
+      `docs/CONTRIBUTING.md` (installation de Node, commandes front) et la description
+      du paquet dans `pyproject.toml`.
+
+## Phase 4 : finitions (après la bascule)
+
+- Streaming SSE sur les chats d'ontologie.
+- Explorateur d'ontologie natif (remplace l'iframe).
+- Persistance des conversations en SQLite, pour qu'elles survivent à un redémarrage.
+- Accessibilité (audit des contrastes, navigation au clavier) et affichage sur tablette.
+- Mode sombre, si souhaité (les tokens le permettent sans réécriture).
+
+## Risques et points ouverts
+
+| Risque | Impact | Mesure |
+|---|---|---|
+| **Google Drive OAuth** : `connectors/gdrive.py` utilise `InstalledAppFlow.run_local_server` (ports 8080/8081), qui ouvre un navigateur **sur le serveur**. Ça ne marche que si l'app tourne en local. | Ingestion GDrive par OAuth impossible depuis un poste distant. | Passer au flux OAuth web (`google_auth_oauthlib.flow.Flow` avec une route de callback `/api/ingest/gdrive/callback`). Le mode compte de service n'est pas concerné. |
+| État en mémoire (sessions, files de jobs, rate limit) | Perdu au redémarrage, incompatible avec plusieurs workers. | Un seul worker (D4). Les jobs ont déjà leur état en SQLite. Une session perdue oblige seulement à se reconnecter. |
+| Requêtes longues (LLM, graphes) | Timeout du proxy, UI figée. | SSE ou état de chargement, timeouts nginx relevés. Au-delà d'environ 60 s, passer l'opération en job d'arrière-plan. |
+| Contenu HTML injecté (pyvis, explorateur, Markdown des réponses LLM) | XSS. | Rendu Markdown sans HTML brut (`react-markdown` sans `rehype-raw`). Pas de `dangerouslySetInnerHTML` sur du contenu utilisateur ou LLM. HTML généré servi en iframe `sandbox`. En-tête CSP. |
+| Deux bases de code | Plus d'outillage, compétences TypeScript nécessaires. | Types API générés, CI sur les deux côtés, conventions écrites dans `CONTRIBUTING.md`. |
+| Divergence fonctionnelle pendant la migration | Une correction faite dans Streamlit est oubliée côté React. | Gel des évolutions fonctionnelles sur une page Streamlit dès que sa migration commence. |
+
+## Ce qui ne change pas
+
+Qdrant, Oxigraph, `docker-compose.yml`, OLAF, les modèles LLM et leur configuration,
+le format de `user_data/users.json` et les bases SQLite des jobs. Pas de migration de
+données.
