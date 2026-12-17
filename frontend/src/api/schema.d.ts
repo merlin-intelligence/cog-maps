@@ -122,6 +122,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/{collection}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Analysis
+         * @description Inventory, sizes, topics and near-duplicates of a collection's documents.
+         */
+        get: operations["analysis_api_collections__collection__analysis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/{collection}/analysis/wordcloud": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wordcloud
+         * @description The word cloud of a collection's documents.
+         */
+        get: operations["wordcloud_api_collections__collection__analysis_wordcloud_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections/{collection}/documents": {
         parameters: {
             query?: never;
@@ -376,6 +416,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AnalysedDocument */
+        AnalysedDocument: {
+            /** Cluster */
+            cluster: number | null;
+            /** Length */
+            length: number;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /** X */
+            x: number | null;
+            /** Y */
+            y: number | null;
+        };
         /**
          * AnswerDelta
          * @description The next piece of the answer, to append to the previous ones.
@@ -477,6 +532,29 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** CorpusAnalysis */
+        CorpusAnalysis: {
+            /** Analysed */
+            analysed: number;
+            /** Collection */
+            collection: string;
+            /** Documents */
+            documents: components["schemas"]["AnalysedDocument"][];
+            /** Documents Total */
+            documents_total: number;
+            /** Has Wordcloud */
+            has_wordcloud: boolean;
+            lengths: components["schemas"]["LengthStats"];
+            /** Missing Vectors */
+            missing_vectors: number;
+            /** Near Duplicate Threshold */
+            near_duplicate_threshold: number;
+            /** Near Duplicates */
+            near_duplicates: components["schemas"]["DuplicatePair"][];
+            topics: components["schemas"]["TopicModel"] | null;
+            /** Types */
+            types: components["schemas"]["DocumentTypeCount"][];
+        };
         /** DeletionReport */
         DeletionReport: {
             /** Steps */
@@ -505,12 +583,28 @@ export interface components {
             /** Filename */
             filename: string;
         };
+        /** DocumentTypeCount */
+        DocumentTypeCount: {
+            /** Count */
+            count: number;
+            /** Type */
+            type: string;
+        };
         /** DocumentsDeleted */
         DocumentsDeleted: {
             /** Chunks */
             chunks: number;
             /** Documents */
             documents: number;
+        };
+        /** DuplicatePair */
+        DuplicatePair: {
+            /** A */
+            a: string;
+            /** B */
+            b: string;
+            /** Score */
+            score: number;
         };
         /** ErrorDetail */
         ErrorDetail: {
@@ -646,6 +740,17 @@ export interface components {
             timestamp: string;
             /** Wcf L */
             wcf_l: number | null;
+        };
+        /** LengthStats */
+        LengthStats: {
+            /** Max */
+            max: number;
+            /** Mean */
+            mean: number;
+            /** Min */
+            min: number;
+            /** Std */
+            std: number;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -784,6 +889,26 @@ export interface components {
             qdrant_host?: string | null;
             /** Qdrant Port */
             qdrant_port?: number | null;
+        };
+        /** TopicCluster */
+        TopicCluster: {
+            /** Index */
+            index: number;
+            /** Label */
+            label: string;
+            /** Size */
+            size: number;
+            /** Terms */
+            terms: string[];
+        };
+        /** TopicModel */
+        TopicModel: {
+            /** Clusters */
+            clusters: components["schemas"]["TopicCluster"][];
+            /** K */
+            k: number;
+            /** Silhouette */
+            silhouette: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -1211,6 +1336,140 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    analysis_api_collections__collection__analysis_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorpusAnalysis"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    wordcloud_api_collections__collection__analysis_wordcloud_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The word cloud, on a transparent background. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

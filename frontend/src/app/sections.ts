@@ -39,7 +39,7 @@ export const sectionGroups: SectionGroup[] = [
         title: 'Analyse corpus',
         description: 'Inventory, sizes, topics and near-duplicates across a collection.',
         icon: BarChart3,
-        available: false,
+        available: true,
         usesLlm: false,
       },
     ],

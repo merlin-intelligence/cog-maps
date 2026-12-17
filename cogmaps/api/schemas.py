@@ -290,3 +290,70 @@ class GraphExploration(BaseModel):
     documents: list[DocumentColor]
     method_colors: dict[str, str]
     files: list[GraphFile]
+
+
+# ── Corpus analysis ──
+
+class DocumentTypeCount(BaseModel):
+    # The file extension, upper case: PDF, DOCX…
+    type: str
+    count: int
+
+
+class LengthStats(BaseModel):
+    # In characters.
+    mean: float
+    std: float
+    min: float
+    max: float
+
+
+class AnalysedDocument(BaseModel):
+    title: str
+    type: str
+    # In characters.
+    length: int
+    # Its topic cluster, and its place on the topic map (first two principal
+    # components of the embeddings); null when it has no embedding.
+    cluster: int | None
+    x: float | None
+    y: float | None
+
+
+class TopicCluster(BaseModel):
+    index: int
+    # Its most characteristic terms (TF-IDF), joined.
+    label: str
+    terms: list[str]
+    size: int
+
+
+class TopicModel(BaseModel):
+    k: int
+    # Cosine silhouette of the clustering, from -1 to 1: higher is better separated.
+    silhouette: float
+    clusters: list[TopicCluster]
+
+
+class DuplicatePair(BaseModel):
+    a: str
+    b: str
+    # Cosine similarity of the two documents' embeddings.
+    score: float
+
+
+class CorpusAnalysis(BaseModel):
+    collection: str
+    # Documents in the collection, and how many were analysed (a sample above the cap).
+    documents_total: int
+    analysed: int
+    # Analysed documents without an embedding: left out of topics and similarity.
+    missing_vectors: int
+    types: list[DocumentTypeCount]
+    lengths: LengthStats
+    documents: list[AnalysedDocument]
+    # Null with fewer than 3 documents with an embedding.
+    topics: TopicModel | None
+    near_duplicate_threshold: float
+    near_duplicates: list[DuplicatePair]
+    has_wordcloud: bool

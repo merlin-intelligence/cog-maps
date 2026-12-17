@@ -1,6 +1,65 @@
 {
   "components": {
     "schemas": {
+      "AnalysedDocument": {
+        "properties": {
+          "cluster": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cluster"
+          },
+          "length": {
+            "title": "Length",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "required": [
+          "title",
+          "type",
+          "length",
+          "cluster",
+          "x",
+          "y"
+        ],
+        "title": "AnalysedDocument",
+        "type": "object"
+      },
       "AnswerDelta": {
         "description": "The next piece of the answer, to append to the previous ones.",
         "properties": {
@@ -219,6 +278,83 @@
         "title": "CollectionSummary",
         "type": "object"
       },
+      "CorpusAnalysis": {
+        "properties": {
+          "analysed": {
+            "title": "Analysed",
+            "type": "integer"
+          },
+          "collection": {
+            "title": "Collection",
+            "type": "string"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysedDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "documents_total": {
+            "title": "Documents Total",
+            "type": "integer"
+          },
+          "has_wordcloud": {
+            "title": "Has Wordcloud",
+            "type": "boolean"
+          },
+          "lengths": {
+            "$ref": "#/components/schemas/LengthStats"
+          },
+          "missing_vectors": {
+            "title": "Missing Vectors",
+            "type": "integer"
+          },
+          "near_duplicate_threshold": {
+            "title": "Near Duplicate Threshold",
+            "type": "number"
+          },
+          "near_duplicates": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicatePair"
+            },
+            "title": "Near Duplicates",
+            "type": "array"
+          },
+          "topics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TopicModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentTypeCount"
+            },
+            "title": "Types",
+            "type": "array"
+          }
+        },
+        "required": [
+          "collection",
+          "documents_total",
+          "analysed",
+          "missing_vectors",
+          "types",
+          "lengths",
+          "documents",
+          "topics",
+          "near_duplicate_threshold",
+          "near_duplicates",
+          "has_wordcloud"
+        ],
+        "title": "CorpusAnalysis",
+        "type": "object"
+      },
       "DeletionReport": {
         "properties": {
           "steps": {
@@ -305,6 +441,24 @@
         "title": "DocumentInfo",
         "type": "object"
       },
+      "DocumentTypeCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "count"
+        ],
+        "title": "DocumentTypeCount",
+        "type": "object"
+      },
       "DocumentsDeleted": {
         "properties": {
           "chunks": {
@@ -321,6 +475,29 @@
           "chunks"
         ],
         "title": "DocumentsDeleted",
+        "type": "object"
+      },
+      "DuplicatePair": {
+        "properties": {
+          "a": {
+            "title": "A",
+            "type": "string"
+          },
+          "b": {
+            "title": "B",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "score"
+        ],
+        "title": "DuplicatePair",
         "type": "object"
       },
       "ErrorDetail": {
@@ -728,6 +905,34 @@
           "wcf_l"
         ],
         "title": "LLMCall",
+        "type": "object"
+      },
+      "LengthStats": {
+        "properties": {
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "std": {
+            "title": "Std",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mean",
+          "std",
+          "min",
+          "max"
+        ],
+        "title": "LengthStats",
         "type": "object"
       },
       "LoginRequest": {
@@ -1155,6 +1360,63 @@
           }
         },
         "title": "SettingsUpdate",
+        "type": "object"
+      },
+      "TopicCluster": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "label",
+          "terms",
+          "size"
+        ],
+        "title": "TopicCluster",
+        "type": "object"
+      },
+      "TopicModel": {
+        "properties": {
+          "clusters": {
+            "items": {
+              "$ref": "#/components/schemas/TopicCluster"
+            },
+            "title": "Clusters",
+            "type": "array"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "silhouette": {
+            "title": "Silhouette",
+            "type": "number"
+          }
+        },
+        "required": [
+          "k",
+          "silhouette",
+          "clusters"
+        ],
+        "title": "TopicModel",
         "type": "object"
       },
       "ValidationError": {
@@ -1767,6 +2029,170 @@
         "summary": "Get Collection",
         "tags": [
           "collections"
+        ]
+      }
+    },
+    "/api/collections/{collection}/analysis": {
+      "get": {
+        "description": "Inventory, sizes, topics and near-duplicates of a collection's documents.",
+        "operationId": "analysis_api_collections__collection__analysis_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "title": "Collection",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorpusAnalysis"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Analysis",
+        "tags": [
+          "corpus"
+        ]
+      }
+    },
+    "/api/collections/{collection}/analysis/wordcloud": {
+      "get": {
+        "description": "The word cloud of a collection's documents.",
+        "operationId": "wordcloud_api_collections__collection__analysis_wordcloud_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "title": "Collection",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "The word cloud, on a transparent background."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Wordcloud",
+        "tags": [
+          "corpus"
         ]
       }
     },

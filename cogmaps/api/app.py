@@ -17,7 +17,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from cogmaps.api.errors import error_body, install_error_handlers
-from cogmaps.api.routers import ask, auth, collections, graphs, settings
+from cogmaps.api.routers import ask, auth, collections, corpus, graphs, settings
 from cogmaps.api.schemas import Health
 from cogmaps.api.sessions import SessionStore
 from cogmaps.config import FRONTEND_DIST_DIR
@@ -123,6 +123,7 @@ def create_app(*, frontend_dist: Path = FRONTEND_DIST_DIR) -> FastAPI:
     api.include_router(collections.router)
     api.include_router(ask.router)
     api.include_router(graphs.router)
+    api.include_router(corpus.router)
     app.include_router(api)
 
     _mount_frontend(app, frontend_dist)

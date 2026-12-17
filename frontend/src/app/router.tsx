@@ -20,6 +20,7 @@ const migratedPages: Record<string, ReactNode> = {
 const lazyPages: Record<string, () => Promise<{ Component: ComponentType }>> = {
   '/ask': async () => ({ Component: (await import('@/pages/ask/ask-page')).AskPage }),
   '/graphs': async () => ({ Component: (await import('@/pages/graphs/graphs-page')).GraphsPage }),
+  '/corpus/analyse': async () => ({ Component: (await import('@/pages/corpus/corpus-page')).CorpusPage }),
 }
 
 export const routes: RouteObject[] = [

@@ -245,7 +245,7 @@ avec la version Streamlit.
 | 1 | **/manage/** (`7_Manage.py`) | S | Tableaux, confirmations de suppression, droits sur collections, ontologies et seeds. Sert à valider tout le modèle (API, types générés, Query, composants). |
 | 2 | **/ask/** (`3_Chat.py`) ✅ | M | Appel LLM de plusieurs secondes : route `def` (threadpool) et état de chargement. **Streaming de la réponse en SSE** dès cette page si le client LLM le permet. Footer des impacts LLM, export. |
 | 3 | **/explore graphs/** (`4_Graph_Explorer.py`) ✅ | M | Calcul long. Rendu **natif** du graphe avec vis-network à partir des données (cf. phase 0). Les onglets méthodes, valeurs propres et chunks deviennent des composants. Fichiers HTML et Excel toujours téléchargeables par une route authentifiée. |
-| 4 | **/analyze corpus/** (`2_Corpus_Analysis.py`) | M | L'API renvoie des données, les graphiques sont rendus côté front (types de documents, tailles, topics, quasi-doublons). Le nuage de mots reste une image générée côté serveur. Cache par collection. |
+| 4 | **/analyse corpus/** (`2_Corpus_Analysis.py`) — ✅ | M | L'API renvoie des données, les graphiques sont rendus côté front (types de documents, tailles, topics, quasi-doublons). Le nuage de mots reste une image générée côté serveur. Cache par collection. |
 | 5 | **/enrich corpus/** (`1_Ingest.py`) | L | Upload multiple avec progression (`multipart`, limites de taille). Suivi des jobs par polling (`refetchInterval` 2 s) et logs incrémentaux via `after_rowid`. Chemins locaux réservés aux admins. **Google Drive OAuth** : voir les risques. SharePoint. |
 | 6 | **/explore ontology/** (`5_Ontology_Explorer.py`) | L | Quatre onglets routés (ask, browse, SPARQL, seeds). La conversation (`SearchConversation`) est stockée côté serveur par session. Éditeur SPARQL avec coloration (CodeMirror). Explorateur d'ontologie : iframe dans un premier temps, version native en phase 4. |
 | 7 | **/build ontology/** (`6_Ontology_Building.py`) | XL | ~1 100 lignes, à découper en sous-pages : `/build`, `/merge`, `/edit`, `/reasoning`, `/backups`. Découverte de domaine et blueprint, chat d'édition avec application et annulation, sauvegardes et restauration, vue Turtle (CodeMirror en lecture seule) et vue graphe, impacts LLM rafraîchis toutes les 5 s. |
@@ -339,6 +339,25 @@ question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
   gzip) sont chargés à la première visite.
 - À améliorer si besoin : les passages isolés sont repoussés loin du groupe principal,
   ce qui rapetisse le graphe à l'ajustement (même comportement que pyvis).
+
+**4. /analyse corpus/ — ✅ faite.**
+
+- API : `GET /api/collections/{id}/analysis` renvoie l'inventaire (formats), les
+  statistiques de taille, la longueur de chaque document, les topics (k-means sur les
+  embeddings, k choisi par silhouette, nom de chaque cluster et coordonnées ACP de
+  chaque document) et les quasi-doublons (cosinus ≥ 0,99) ;
+  `GET /api/collections/{id}/analysis/wordcloud` renvoie le nuage de mots en PNG à fond
+  transparent, mise en page reproductible. Analyse et image mises en cache 2 min par
+  collection, cache vidé à chaque suppression. Même plafond de documents que Streamlit
+  (`max_analysis_documents`), signalé sur la page. Logique dans
+  `cogmaps/services/corpus.py`.
+- Front : graphiques SVG natifs dessinés à leur taille réelle (texte lisible sur
+  mobile), avec survol et vue tableau pour les tailles ; carte des topics en points
+  neutres, le cluster choisi dans la liste ressort en couleur (20 clusters ne peuvent
+  pas avoir chacun une couleur distincte) ; liste des documents de chaque cluster ;
+  barres au lieu du camembert des formats.
+- Les topics demandent au moins 3 documents avec embeddings : en dessous, la section
+  l'explique au lieu d'afficher un graphique vide.
 
 ## Phase 3 : bascule
 

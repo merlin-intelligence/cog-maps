@@ -66,3 +66,8 @@ def clear_collection_caches() -> None:
     collection_filenames.clear()
     collection_documents.clear()
     collection_inventory.clear()
+    # Imported here: services.corpus reads its documents through this module.
+    from cogmaps.services import corpus
+
+    corpus.analyse.clear()
+    corpus.wordcloud_png.clear()

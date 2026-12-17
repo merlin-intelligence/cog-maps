@@ -16,10 +16,11 @@ describe('authentication', () => {
     mockApi({
       'GET /api/me': [401, { error: { code: 'not_authenticated', message: 'Sign in to continue.' } }],
     })
-    const { router } = renderApp('/ask?collection=x')
+    // A page bundled with the app: one loaded on first visit would be compiled first, slowly in tests.
+    const { router } = renderApp('/manage?collection=x')
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
-    expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/ask?collection=x')}`)
+    expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/manage?collection=x')}`)
   })
 
   it('signs in with the CSRF header, then opens the page asked for', async () => {
