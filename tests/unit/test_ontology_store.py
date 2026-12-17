@@ -232,3 +232,15 @@ def test_delete_jobs_for_forgets_the_ontology_jobs_only(tmp_path):
     assert store.ontology_ids_for("col") == ["main"]
     assert store.delete_jobs_for("col") == 1
     assert store.ontology_ids_for("col") == [] and store.get_job("j2") is not None
+
+
+def test_has_active_job_by_collection_and_ontology(tmp_path):
+    store = _store(tmp_path)
+    assert not store.has_active_job("col")
+    _create(store, "j1")
+    assert store.has_active_job("col")
+    assert store.has_active_job("col", "main")
+    assert not store.has_active_job("col", "other")
+    assert not store.has_active_job("other")
+    store.set_status("j1", "failed")
+    assert not store.has_active_job("col")

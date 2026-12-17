@@ -1,13 +1,20 @@
+import type { ReactNode } from 'react'
 import { createBrowserRouter, type RouteObject } from 'react-router'
 
 import { AppShell } from '@/components/layout/app-shell'
 import { NotFoundPage, RouteErrorPage } from '@/pages/error-pages'
 import { HomePage } from '@/pages/home-page'
 import { LoginPage } from '@/pages/login-page'
+import { ManagePage } from '@/pages/manage/manage-page'
 import { SectionPlaceholderPage } from '@/pages/section-page'
 
 import { RequireAuth } from './require-auth'
 import { allSections } from './sections'
+
+/** The sections rebuilt in the new interface, by path. */
+const migratedPages: Record<string, ReactNode> = {
+  '/manage': <ManagePage />,
+}
 
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage />, errorElement: <RouteErrorPage /> },
@@ -24,7 +31,7 @@ export const routes: RouteObject[] = [
       // Each section gets its own page as it is migrated (phase 2); until then, a placeholder.
       ...allSections.map((section) => ({
         path: section.path.slice(1),
-        element: <SectionPlaceholderPage section={section} />,
+        element: migratedPages[section.path] ?? <SectionPlaceholderPage section={section} />,
       })),
       { path: '*', element: <NotFoundPage /> },
     ],

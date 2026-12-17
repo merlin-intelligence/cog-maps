@@ -83,15 +83,19 @@ describe('authentication', () => {
 })
 
 describe('signed-in shell', () => {
-  it('shows the navigation, the services status and the model', async () => {
+  it('shows the navigation and the services status, and the model only where it is used', async () => {
     signedInApi()
-    renderApp('/')
+    const { router } = renderApp('/')
     expect(await screen.findByRole('heading', { name: 'Welcome, alice' })).toBeInTheDocument()
     const nav = screen.getAllByRole('link', { name: /Build ontology/ })
     expect(nav.length).toBeGreaterThan(0)
     expect(await screen.findByLabelText('Qdrant: online')).toBeInTheDocument()
     expect(screen.getByLabelText('Oxigraph: offline')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /glm-5.3/ })).not.toBeInTheDocument()
+    await router.navigate('/ask')
     expect(await screen.findByRole('button', { name: /glm-5.3/ })).toBeInTheDocument()
+    await router.navigate('/manage')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /glm-5.3/ })).not.toBeInTheDocument())
   })
 
   it('shows a placeholder for a section not migrated yet, and a 404 for unknown pages', async () => {
@@ -134,7 +138,7 @@ describe('signed-in shell', () => {
     const requests = signedInApi({
       'PATCH /api/settings': [200, { ...settings, llm_model: 'qwen3.8-27b' }],
     })
-    renderApp('/')
+    renderApp('/ask')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /glm-5.3/ }))
     const panel = await screen.findByRole('dialog', { name: 'Settings' })

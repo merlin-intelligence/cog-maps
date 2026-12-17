@@ -96,8 +96,19 @@ def current_session(request: Request, response: Response) -> Session:
 CurrentSession = Annotated[Session, Depends(current_session)]
 
 
+def is_admin(session: Session) -> bool:
+    """Whether the caller has admin rights: an admin account, or the dev-mode guest.
+
+    Without any account in dev mode, the app is one person's local install: the guest
+    owns everything there, seeds included. Outside dev mode there is no guest at all.
+    """
+    if session.username == users.GUEST_USER:
+        return dev_mode() and not accounts_configured_or_503()
+    return users.is_admin(session.username)
+
+
 def require_admin(session: CurrentSession) -> Session:
-    if not users.is_admin(session.username):
+    if not is_admin(session):
         raise ApiError(403, "admin_only", "This action is restricted to administrators.")
     return session
 
@@ -113,7 +124,7 @@ def ensure_collection_access(session: Session, qdrant_name: str, *, write: bool 
     404, not 403, so its existence isn't revealed.
     """
     if qdrant_name.startswith(users.PUBLIC_PREFIX):
-        if write and not users.is_admin(session.username):
+        if write and not is_admin(session):
             raise ApiError(403, "admin_only", "Only administrators can change public collections.")
         return
     if not users.owns_collection(session.username, qdrant_name):

@@ -292,6 +292,31 @@ class QdrantStore:
                 break
         return docs
 
+    def document_inventory(self, collection: str, scroll_limit: int = 1000) -> dict[str, dict[str, int]]:
+        """``{filename: {YYYY-MM-DD: chunk_count}}``: every document, with the days its chunks were added.
+
+        A document added again on another day has chunks under each day. Chunks without an
+        ingestion date are counted under ``""``.
+        """
+        docs: dict[str, dict[str, int]] = {}
+        offset = None
+        while True:
+            points, offset = self._client.scroll(
+                collection_name=collection,
+                limit=scroll_limit,
+                offset=offset,
+                with_payload=["filename", "ingestion_date"],
+                with_vectors=False,
+            )
+            for p in points:
+                payload = p.payload or {}
+                day = str(payload.get("ingestion_date") or "")[:10]
+                days = docs.setdefault(payload.get("filename", "unknown"), {})
+                days[day] = days.get(day, 0) + 1
+            if offset is None:
+                break
+        return docs
+
     # ─── deletion ──────────────────────────────────────────────────
 
     def delete_collection(self, name: str) -> None:
@@ -303,6 +328,12 @@ class QdrantStore:
 
     def delete_for_date(self, collection: str, date: datetime.date) -> None:
         self.delete_by_filter(collection, date_range_filter(date))
+
+    def delete_document(self, collection: str, filename: str) -> None:
+        """Delete every chunk of ``filename``, whatever day it was added."""
+        self.delete_by_filter(collection, models.Filter(must=[
+            models.FieldCondition(key="filename", match=models.MatchValue(value=filename)),
+        ]))
 
     def delete_document_on_date(self, collection: str, filename: str, date: datetime.date) -> None:
         next_day = date + datetime.timedelta(days=1)

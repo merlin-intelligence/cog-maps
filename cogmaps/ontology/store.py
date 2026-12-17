@@ -203,6 +203,16 @@ class OntologyJobStore:
                 return None
             return _job_from_row(row)
 
+    def has_active_job(self, collection: str, ontology_id: str | None = None) -> bool:
+        """Whether a job on the collection — on ``ontology_id`` only, when given — is pending or running."""
+        query = "SELECT 1 FROM ontology_jobs WHERE collection=? AND status IN ('pending', 'running')"
+        params: tuple = (collection,)
+        if ontology_id:
+            query += " AND ontology_id=?"
+            params += (ontology_id,)
+        with self._conn() as conn:
+            return conn.execute(f"{query} LIMIT 1", params).fetchone() is not None
+
     def delete_jobs_for(self, collection: str, ontology_id: str | None = None) -> int:
         """Forget the collection's jobs — on ``ontology_id`` only, when given — with their logs
         and LLM calls, once the ontology is deleted: otherwise the building page still lists it

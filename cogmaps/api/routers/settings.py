@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from cogmaps.api.deps import CurrentSession, session_settings
+from cogmaps.api.deps import is_admin as deps_is_admin
 from cogmaps.api.errors import ApiError
 from cogmaps.api.schemas import (
     ErrorResponse,
@@ -13,7 +14,6 @@ from cogmaps.api.schemas import (
     Settings,
     SettingsUpdate,
 )
-from cogmaps.auth import users
 from cogmaps.services import backend
 from cogmaps.services.settings import (
     PROVIDERS,
@@ -48,12 +48,12 @@ def _settings_view(settings: UserSettings, *, is_admin: bool) -> Settings:
 
 @router.get("/settings", response_model=Settings)
 def get_settings(session: CurrentSession) -> Settings:
-    return _settings_view(session_settings(session), is_admin=users.is_admin(session.username))
+    return _settings_view(session_settings(session), is_admin=deps_is_admin(session))
 
 
 @router.patch("/settings", response_model=Settings, responses={400: {"model": ErrorResponse}})
 def update_settings(body: SettingsUpdate, session: CurrentSession) -> Settings:
-    is_admin = users.is_admin(session.username)
+    is_admin = deps_is_admin(session)
     try:
         updated = update_user_settings(
             session_settings(session),

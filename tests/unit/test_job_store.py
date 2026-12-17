@@ -105,3 +105,15 @@ def test_startup_marks_interrupted_jobs_failed(tmp_path):
     assert store2.get_job("was-running")["status"] == "failed"
     assert store2.get_job("was-pending")["status"] == "failed"
     assert store2.get_job("was-done")["status"] == "done"  # untouched
+
+
+def test_has_active_job_only_counts_pending_and_running_jobs_of_the_collection(tmp_path):
+    store = _store(tmp_path)
+    assert not store.has_active_job("col")
+    store.create_job(job_id="j1", collection="col", directories_file="d", device="cpu", history_file=None)
+    assert store.has_active_job("col")
+    assert not store.has_active_job("other")
+    store.set_status("j1", "running")
+    assert store.has_active_job("col")
+    store.set_status("j1", "completed")
+    assert not store.has_active_job("col")

@@ -1,6 +1,8 @@
 """Request and response bodies of the API (the front end's types are generated from them)."""
 from __future__ import annotations
 
+import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -80,3 +82,60 @@ class ServiceStatus(BaseModel):
 
 class Health(BaseModel):
     status: str
+
+
+# ── Collections and what was built from them ──
+
+class CollectionSummary(BaseModel):
+    # The Qdrant name, used in URLs.
+    id: str
+    # What the user sees: the name without the owner's prefix.
+    label: str
+    is_public: bool
+    # Whether the caller may delete from it: their own, or public ones for admins.
+    can_modify: bool
+
+
+class OntologyInfo(BaseModel):
+    id: str
+    # "" for the collection's default ontology.
+    name: str
+
+
+class CollectionDetail(CollectionSummary):
+    # None when Qdrant couldn't say.
+    chunk_count: int | None
+    ontologies: list[OntologyInfo]
+    # False when Oxigraph is unreachable: ``ontologies`` is then unknown, not empty.
+    ontologies_known: bool
+
+
+class DocumentDay(BaseModel):
+    # None for chunks stored without an ingestion date (very old ingestions).
+    date: datetime.date | None
+    chunks: int
+
+
+class DocumentInfo(BaseModel):
+    filename: str
+    # All its chunks, whatever day they were added.
+    chunks: int
+    # The days its chunks were added, oldest first: more than one if it was added again.
+    days: list[DocumentDay]
+
+
+class DocumentsDeleted(BaseModel):
+    documents: int
+    chunks: int
+
+
+class DeletionReport(BaseModel):
+    # What was done, step by step, for the user to read.
+    steps: list[str]
+
+
+class SeedSummary(BaseModel):
+    id: str
+    triples: int
+    # Entities in its semantic index; None if it has none.
+    indexed_entities: int | None

@@ -172,6 +172,18 @@ def test_no_account_in_dev_mode_opens_a_guest_session(client, monkeypatch):
     assert client.get("/api/me").json()["csrf_token"] == r.json()["csrf_token"]  # same session
 
 
+def test_dev_guest_is_admin_of_its_local_install(client, monkeypatch):
+    monkeypatch.setenv("COGMAPS_DEV", "1")
+    _accounts()
+    assert client.get("/api/me").json()["is_admin"] is True
+    assert client.get("/api/settings").json()["qdrant"]["editable"] is True
+
+
+def test_guest_is_never_admin_outside_dev_mode():
+    guest = SessionStore().create(users.GUEST_USER)
+    assert deps.is_admin(guest) is False
+
+
 def test_guest_session_ends_once_accounts_exist(client, monkeypatch):
     monkeypatch.setenv("COGMAPS_DEV", "1")
     _accounts()

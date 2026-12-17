@@ -110,6 +110,15 @@ class JobStore:
             ).fetchall()
             return [(r["rowid"], r["message"]) for r in rows]
 
+    def has_active_job(self, collection: str) -> bool:
+        """Whether an ingestion into ``collection`` is pending or running."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM jobs WHERE collection=? AND status IN ('pending', 'running') LIMIT 1",
+                (collection,),
+            ).fetchone()
+            return row is not None
+
     def latest_job_for(self, collection: str) -> dict | None:
         with self._conn() as conn:
             row = conn.execute(

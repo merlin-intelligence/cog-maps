@@ -116,7 +116,8 @@ python -m cogmaps.api                             # http://127.0.0.1:8000, API d
 
 Accounts come from `user_data/users.json`, as in the Streamlit app. Without any
 account the web interface refuses access, unless `COGMAPS_DEV=1` (development only:
-guest access and non-`Secure` cookie). Behind HTTPS keep the default secure cookie;
+guest access with admin rights, as for a one-person local install, and non-`Secure`
+cookie). Behind HTTPS keep the default secure cookie;
 for plain-HTTP local use without dev mode set `COGMAPS_COOKIE_SECURE=0`. Host and
 port: `COGMAPS_HOST`, `COGMAPS_PORT` (or `--host`, `--port`). Run a single process:
 sessions and job runners live in memory.

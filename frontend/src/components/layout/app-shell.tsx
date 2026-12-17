@@ -1,8 +1,9 @@
 import { AlertTriangle, Cpu } from 'lucide-react'
 import { useState } from 'react'
-import { Outlet } from 'react-router'
+import { Outlet, useLocation } from 'react-router'
 
 import { useMe, useSettings } from '@/api/queries'
+import { sectionOf } from '@/app/sections'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
@@ -17,6 +18,8 @@ export function AppShell() {
   const me = useMe()
   const settings = useSettings()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // The model is only worth showing where it's used; Settings stays in the account menu.
+  const showModel = sectionOf(useLocation().pathname)?.usesLlm ?? false
 
   return (
     <SidebarProvider>
@@ -27,7 +30,7 @@ export function AppShell() {
           <Separator orientation="vertical" className="data-vertical:h-5 data-vertical:self-center" />
           <ServiceStatusIndicators />
           <div className="ml-auto flex items-center gap-2">
-            {settings.data ? (
+            {showModel && settings.data ? (
               <Button
                 variant="outline"
                 size="sm"

@@ -9,6 +9,7 @@ from cogmaps.api.deps import (
     CurrentSession,
     accounts_configured_or_503,
     clear_session_cookie,
+    is_admin,
     require_csrf_header,
     session_store,
     set_session_cookie,
@@ -26,7 +27,7 @@ router = APIRouter(tags=["auth"], responses={
 def _me(session: Session) -> Me:
     return Me(
         username=session.username,
-        is_admin=users.is_admin(session.username),
+        is_admin=is_admin(session),
         is_guest=session.username == users.GUEST_USER,
         csrf_token=session.csrf_token,
     )

@@ -168,7 +168,7 @@ Reste dans les pages jusqu'à leur migration : les caches propres à une page
 (`_oxigraph_ttl`, `_pyvis_graph_html`, `_cached_explorer_html`…) et l'état de session
 (conversations, curseurs de logs), qui seront refaits côté API en phase 2.
 
-## Phase 1 : socle API + front — ✅ faite (validation du design en attente)
+## Phase 1 : socle API + front — ✅ faite
 
 **API**
 
@@ -212,7 +212,7 @@ Reste dans les pages jusqu'à leur migration : les caches propres à une page
       première page qui s'en sert, pour être conçus sur un vrai besoin.
 - [x] Page d'accueil.
 - [x] CI : `tsc`, lint, tests, build.
-- [ ] Validation du design (D2) sur l'accueil et le layout avant la phase 2.
+- [x] Validation du design (D2) sur l'accueil et le layout avant la phase 2.
 
 Notes de réalisation :
 
@@ -220,7 +220,8 @@ Notes de réalisation :
   l'API sous `/api` et `frontend/dist` sous `/`. Documentation interactive sur
   `/api/docs`. En développement : `npm run dev` dans `frontend/` (proxy `/api` vers
   le port 8000).
-- Variables : `COGMAPS_DEV=1` (accès invité si aucun compte, cookie non `Secure`),
+- Variables : `COGMAPS_DEV=1` (accès invité si aucun compte, avec les droits admin depuis la
+  phase 2 : installation locale d'une seule personne ; cookie non `Secure`),
   `COGMAPS_COOKIE_SECURE`, `COGMAPS_HOST`, `COGMAPS_PORT`.
 - Réglages par session (fournisseur, modèle, device, Qdrant pour les admins), comme
   dans la barre latérale Streamlit.
@@ -261,6 +262,37 @@ Pour chaque page :
 Ajouter les tests Playwright au fil de l'eau, sur les parcours critiques : connexion,
 question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
 
+### Suivi
+
+**1. /manage/ — ✅ faite.**
+
+- Disposition voulue (retours du 17/12) : sous le choix de la collection, **Delete
+  everything** en premier (collection, documents et ontologies), puis les documents
+  **listés par nom** (dates d'ajout en colonne, filtre facultatif par jour d'ajout,
+  suppression d'un document entier ou de son seul ajout du jour filtré), puis les
+  ontologies une par une, et les seeds pour les admins.
+- API : `GET /api/collections`, `GET /api/collections/{id}`,
+  `GET /api/collections/{id}/documents` (inventaire par nom, avec les jours d'ajout ;
+  mis en cache 60 s, vidé à chaque suppression),
+  `DELETE /api/collections/{id}/documents?date=` (tout un jour),
+  `DELETE /api/collections/{id}/documents/{filename}[?date=]` (un document, ou son
+  ajout d'un jour), `DELETE /api/collections/{id}`,
+  `DELETE /api/collections/{id}/ontologies/{ontology_id}`, `GET /api/seeds`,
+  `DELETE /api/seeds/{id}` (admins). Logique dans `cogmaps/services/manage.py`.
+- Le choix du modèle LLM n'apparaît dans l'en-tête que sur les pages qui s'en servent
+  (/ask/, /explore ontology/, /build ontology/). Interface en anglais britannique.
+- Plus sûr que la page Streamlit :
+  - suppression refusée (409) si une ingestion ou un job d'ontologie tourne sur la
+    collection ou l'ontologie (`has_active_job` dans les deux stores de jobs) ;
+  - collection non supprimée si Oxigraph est injoignable (503) ou si la suppression de
+    ses ontologies échoue (502) : avant, la collection partait et ses ontologies
+    restaient orphelines, inaccessibles depuis l'interface ;
+  - suppression d'une collection confirmée en tapant son nom ; collection et jour dans
+    l'URL ; Qdrant injoignable signalé au lieu d'une liste vide.
+- Composants partagés créés : `CollectionPicker`, `DataTable` (TanStack Table v8 : tri,
+  filtre, pagination), `ConfirmDialog` (saisie de confirmation, reste ouvert en cas
+  d'erreur).
+
 ## Phase 3 : bascule
 
 - [ ] Build du front en CI. Remplacer `cogmaps.service.template` par un service
@@ -291,6 +323,7 @@ question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
 | Requêtes longues (LLM, graphes) | Timeout du proxy, UI figée. | SSE ou état de chargement, timeouts nginx relevés. Au-delà d'environ 60 s, passer l'opération en job d'arrière-plan. |
 | Contenu HTML injecté (pyvis, explorateur, Markdown des réponses LLM) | XSS. | Rendu Markdown sans HTML brut (`react-markdown` sans `rehype-raw`). Pas de `dangerouslySetInnerHTML` sur du contenu utilisateur ou LLM. HTML généré servi en iframe `sandbox`. En-tête CSP. |
 | Deux bases de code | Plus d'outillage, compétences TypeScript nécessaires. | Types API générés, CI sur les deux côtés, conventions écrites dans `CONTRIBUTING.md`. |
+| **Stores de jobs partagés pendant la cohabitation** : à leur ouverture, `JobStore` et `OntologyJobStore` passent en `failed` tout job `pending` ou `running`, en supposant un redémarrage. Si Streamlit et l'API tournent en même temps sur le même `user_data/`, le premier accès de l'API à un store (suppression dans /manage/, puis ingestion et ontologies) marque en échec un job vivant de Streamlit. | Statut faux dans Streamlit ; le garde-fou « job en cours » de /manage/ ne voit plus ce job. | En attendant : ne pas lancer de job dans Streamlit pendant qu'on supprime depuis la nouvelle interface. À corriger avant la migration de /enrich corpus/ : enregistrer le PID du processus propriétaire de chaque job et ne marquer en échec que les jobs dont le processus n'existe plus. |
 | Divergence fonctionnelle pendant la migration | Une correction faite dans Streamlit est oubliée côté React. | Gel des évolutions fonctionnelles sur une page Streamlit dès que sa migration commence. |
 
 ## Ce qui ne change pas

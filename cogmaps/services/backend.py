@@ -55,7 +55,14 @@ def collection_documents(qdrant_host: str, qdrant_port: int, collection: str, ma
     return QdrantStore(qdrant_host, qdrant_port).all_documents(collection, max_documents=max_docs)
 
 
+@ttl_cache(ttl=60, max_entries=16)
+def collection_inventory(qdrant_host: str, qdrant_port: int, collection: str) -> dict[str, dict[str, int]]:
+    """Every document of a collection with its chunk count per ingestion day (see ``document_inventory``)."""
+    return QdrantStore(qdrant_host, qdrant_port).document_inventory(collection)
+
+
 def clear_collection_caches() -> None:
     """Call after ingesting into, deleting from or deleting a Qdrant collection."""
     collection_filenames.clear()
     collection_documents.clear()
+    collection_inventory.clear()
