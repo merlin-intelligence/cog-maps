@@ -60,7 +60,7 @@ export const sectionGroups: SectionGroup[] = [
         title: 'Explore graphs',
         description: 'Visualise the knowledge graph around a question.',
         icon: Network,
-        available: false,
+        available: true,
         usesLlm: false,
       },
     ],

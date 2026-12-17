@@ -186,6 +186,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/graphs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explore
+         * @description The knowledge and methods graphs of a collection around a prompt, and its ranked chunks.
+         */
+        post: operations["explore_api_graphs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/graphs/{exploration_id}/files/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download
+         * @description One of the files of an exploration made in this session.
+         */
+        get: operations["download_api_graphs__exploration_id__files__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -442,6 +482,13 @@ export interface components {
             /** Steps */
             steps: string[];
         };
+        /** DocumentColor */
+        DocumentColor: {
+            /** Color */
+            color: string;
+            /** Filename */
+            filename: string;
+        };
         /** DocumentDay */
         DocumentDay: {
             /** Chunks */
@@ -475,6 +522,92 @@ export interface components {
         /** ErrorResponse */
         ErrorResponse: {
             error: components["schemas"]["ErrorDetail"];
+        };
+        /** GraphData */
+        GraphData: {
+            /** Edges */
+            edges: components["schemas"]["GraphEdge"][];
+            /** Nodes */
+            nodes: components["schemas"]["GraphNode"][];
+        };
+        /** GraphEdge */
+        GraphEdge: {
+            /** Source */
+            source: number;
+            /** Target */
+            target: number;
+            /** Weight */
+            weight?: number | null;
+        };
+        /** GraphExploration */
+        GraphExploration: {
+            /** Collection */
+            collection: string;
+            /** Documents */
+            documents: components["schemas"]["DocumentColor"][];
+            /** Eigenvalues */
+            eigenvalues: number[];
+            /** Files */
+            files: components["schemas"]["GraphFile"][];
+            graph: components["schemas"]["GraphData"];
+            /** Id */
+            id: string;
+            /** Method Colors */
+            method_colors: {
+                [key: string]: string;
+            };
+            methods_graph: components["schemas"]["GraphData"];
+            /** Prompt */
+            prompt: string;
+            /** Ranked Chunks */
+            ranked_chunks: components["schemas"]["RankedChunk"][];
+        };
+        /** GraphFile */
+        GraphFile: {
+            /** Filename */
+            filename: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "graph_html" | "methods_html" | "eigenvalues_png" | "analysis_txt" | "data_xlsx";
+        };
+        /** GraphNode */
+        GraphNode: {
+            /** Chunk Number */
+            chunk_number?: number | string | null;
+            /** Color */
+            color: string;
+            /** Filename */
+            filename?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "prompt" | "chunk";
+            /** Label */
+            label: string;
+            /**
+             * Methods
+             * @default []
+             */
+            methods: string[];
+            /** Size */
+            size?: number | null;
+            /** Text */
+            text: string;
+        };
+        /** GraphRequest */
+        GraphRequest: {
+            /** Collection */
+            collection: string;
+            /**
+             * Prompt
+             * @description A concept, question or assertion to explore.
+             */
+            prompt: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -567,6 +700,23 @@ export interface components {
             host: string;
             /** Port */
             port: number;
+        };
+        /** RankedChunk */
+        RankedChunk: {
+            /** Chunk Number */
+            chunk_number: number | string | null;
+            /** Filename */
+            filename: string;
+            /** Methods */
+            methods: string[];
+            /** Rank */
+            rank: number;
+            /** Score */
+            score: number;
+            /** Text */
+            text: string;
+            /** Themes */
+            themes: string[];
         };
         /** Reference */
         Reference: {
@@ -1414,6 +1564,143 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    explore_api_graphs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GraphRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphExploration"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_api_graphs__exploration_id__files__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exploration_id: string;
+                kind: "graph_html" | "methods_html" | "eigenvalues_png" | "analysis_txt" | "data_xlsx";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, as an attachment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

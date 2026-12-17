@@ -19,6 +19,7 @@ const migratedPages: Record<string, ReactNode> = {
 /** Heavier pages, loaded on first visit: they bring their own libraries (Markdown…). */
 const lazyPages: Record<string, () => Promise<{ Component: ComponentType }>> = {
   '/ask': async () => ({ Component: (await import('@/pages/ask/ask-page')).AskPage }),
+  '/graphs': async () => ({ Component: (await import('@/pages/graphs/graphs-page')).GraphsPage }),
 }
 
 export const routes: RouteObject[] = [

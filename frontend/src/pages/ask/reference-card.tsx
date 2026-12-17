@@ -1,17 +1,10 @@
 import { FileText } from 'lucide-react'
-import { useState } from 'react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 
 import type { Reference } from '@/api/ask'
+import { PassageText } from '@/components/passage-text'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { methodLabel } from '@/lib/methods'
 import { cn } from 'cn'
-
-import { methodLabel } from './methods'
-
-/** Long texts are clamped to a few lines until expanded. */
-const LONG_TEXT = 420
 
 type ReferenceCardProps = {
   reference: Reference
@@ -22,9 +15,6 @@ type ReferenceCardProps = {
 
 /** One chunk the answer was written from: where it comes from, how it was found, and its text. */
 export function ReferenceCard({ reference, id, highlighted }: ReferenceCardProps) {
-  const [expanded, setExpanded] = useState(false)
-  const long = reference.text.length > LONG_TEXT
-
   return (
     <article
       id={id}
@@ -68,37 +58,7 @@ export function ReferenceCard({ reference, id, highlighted }: ReferenceCardProps
           ) : null}
         </span>
       </header>
-      <div
-        className={cn(
-          'reference-prose mt-3',
-          long && !expanded && 'max-h-36 overflow-hidden mask-b-from-60% mask-b-to-100%',
-        )}
-      >
-        {/* No raw HTML: documents may hold anything. */}
-        <Markdown
-          remarkPlugins={[remarkGfm]}
-          components={{
-            a: ({ href, children }) => (
-              <a href={href} target="_blank" rel="noreferrer noopener">
-                {children}
-              </a>
-            ),
-          }}
-        >
-          {reference.text}
-        </Markdown>
-      </div>
-      {long ? (
-        <Button
-          variant="link"
-          size="sm"
-          className="mt-1 h-auto px-0"
-          onClick={() => setExpanded((value) => !value)}
-          aria-expanded={expanded}
-        >
-          {expanded ? 'Show less' : 'Show more'}
-        </Button>
-      ) : null}
+      <PassageText text={reference.text} className="mt-3" />
     </article>
   )
 }

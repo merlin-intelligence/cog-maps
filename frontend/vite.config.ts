@@ -13,6 +13,9 @@ export default defineConfig({
     alias: { '@': path.resolve(import.meta.dirname, './src') },
   },
   build: {
+    // The graph chunk (vis-network, ~650 kB, 160 kB gzipped) is the largest, and only
+    // Explore graphs loads it.
+    chunkSizeWarningLimit: 700,
     rolldownOptions: {
       output: {
         // Libraries change far less often than the app: separate chunks stay cached across deployments.
@@ -23,6 +26,11 @@ export default defineConfig({
             {
               name: 'markdown',
               test: /node_modules[\\/](react-markdown|remark-[^\\/]+|rehype-[^\\/]+|micromark[^\\/]*|mdast-[^\\/]+|hast-[^\\/]+|unist-[^\\/]+|vfile[^\\/]*|unified|property-information|space-separated-tokens|comma-separated-tokens|decode-named-character-reference|character-entities[^\\/]*|ccount|markdown-table|trim-lines|bail|trough|devlop|zwitch|html-url-attributes|style-to-[^\\/]+|inline-style-parser|estree-util-[^\\/]+|longest-streak|is-plain-obj|extend)[\\/]/,
+            },
+            // Graph drawing (Explore graphs): only loaded with that page.
+            {
+              name: 'graph',
+              test: /node_modules[\\/](vis-network|vis-data|vis-util|@egjs|keycharm|component-emitter|uuid)[\\/]/,
             },
             { name: 'vendor', test: /node_modules[\\/]/ },
           ],
@@ -40,5 +48,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // The project lives on a Windows drive under WSL, where a cold run can be slow.
+    testTimeout: 15_000,
   },
 })

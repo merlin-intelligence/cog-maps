@@ -235,6 +235,24 @@
         "title": "DeletionReport",
         "type": "object"
       },
+      "DocumentColor": {
+        "properties": {
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "color"
+        ],
+        "title": "DocumentColor",
+        "type": "object"
+      },
       "DocumentDay": {
         "properties": {
           "chunks": {
@@ -333,6 +351,258 @@
           "error"
         ],
         "title": "ErrorResponse",
+        "type": "object"
+      },
+      "GraphData": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "GraphData",
+        "type": "object"
+      },
+      "GraphEdge": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "integer"
+          },
+          "target": {
+            "title": "Target",
+            "type": "integer"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "GraphEdge",
+        "type": "object"
+      },
+      "GraphExploration": {
+        "properties": {
+          "collection": {
+            "title": "Collection",
+            "type": "string"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentColor"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "eigenvalues": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Eigenvalues",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/GraphFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/GraphData"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "method_colors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Method Colors",
+            "type": "object"
+          },
+          "methods_graph": {
+            "$ref": "#/components/schemas/GraphData"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "ranked_chunks": {
+            "items": {
+              "$ref": "#/components/schemas/RankedChunk"
+            },
+            "title": "Ranked Chunks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "collection",
+          "prompt",
+          "graph",
+          "methods_graph",
+          "eigenvalues",
+          "ranked_chunks",
+          "documents",
+          "method_colors",
+          "files"
+        ],
+        "title": "GraphExploration",
+        "type": "object"
+      },
+      "GraphFile": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "graph_html",
+              "methods_html",
+              "eigenvalues_png",
+              "analysis_txt",
+              "data_xlsx"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "filename"
+        ],
+        "title": "GraphFile",
+        "type": "object"
+      },
+      "GraphNode": {
+        "properties": {
+          "chunk_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Number"
+          },
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "prompt",
+              "chunk"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "methods": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind",
+          "text",
+          "color"
+        ],
+        "title": "GraphNode",
+        "type": "object"
+      },
+      "GraphRequest": {
+        "properties": {
+          "collection": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Collection",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "A concept, question or assertion to explore.",
+            "maxLength": 2000,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection",
+          "prompt"
+        ],
+        "title": "GraphRequest",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -606,6 +876,65 @@
           "editable"
         ],
         "title": "QdrantSettings",
+        "type": "object"
+      },
+      "RankedChunk": {
+        "properties": {
+          "chunk_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Number"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "themes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Themes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rank",
+          "filename",
+          "chunk_number",
+          "text",
+          "methods",
+          "score",
+          "themes"
+        ],
+        "title": "RankedChunk",
         "type": "object"
       },
       "Reference": {
@@ -1881,6 +2210,184 @@
         "summary": "Delete Ontology",
         "tags": [
           "collections"
+        ]
+      }
+    },
+    "/api/graphs": {
+      "post": {
+        "description": "The knowledge and methods graphs of a collection around a prompt, and its ranked chunks.",
+        "operationId": "explore_api_graphs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GraphRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphExploration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Explore",
+        "tags": [
+          "graphs"
+        ]
+      }
+    },
+    "/api/graphs/{exploration_id}/files/{kind}": {
+      "get": {
+        "description": "One of the files of an exploration made in this session.",
+        "operationId": "download_api_graphs__exploration_id__files__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exploration_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Exploration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "graph_html",
+                "methods_html",
+                "eigenvalues_png",
+                "analysis_txt",
+                "data_xlsx"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "The file, as an attachment."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download",
+        "tags": [
+          "graphs"
         ]
       }
     },

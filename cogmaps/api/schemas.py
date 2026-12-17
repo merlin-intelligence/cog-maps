@@ -215,3 +215,78 @@ class LLMCall(BaseModel):
     adpe_kgsbeq: float | None
     pe_mj: float | None
     wcf_l: float | None
+
+
+# ── Graph explorer ──
+
+class GraphRequest(BaseModel):
+    collection: str = Field(min_length=1, max_length=255)
+    prompt: str = Field(max_length=2000, description="A concept, question or assertion to explore.")
+
+
+class GraphNode(BaseModel):
+    # -1 for the prompt; otherwise the chunk's index in the similarity graph.
+    id: int
+    label: str
+    kind: Literal["prompt", "chunk"]
+    # Corpus text (or the prompt): plain text, never HTML.
+    text: str
+    color: str
+    size: int | None = None
+    filename: str | None = None
+    chunk_number: int | str | None = None
+    # Selection methods that picked this chunk (methods graph only).
+    methods: list[str] = []
+
+
+class GraphEdge(BaseModel):
+    source: int
+    target: int
+    # Cosine similarity; null for a link from the prompt to a chunk it retrieved first.
+    weight: float | None = None
+
+
+class GraphData(BaseModel):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+
+
+class RankedChunk(BaseModel):
+    rank: int
+    filename: str
+    chunk_number: int | str | None
+    text: str
+    methods: list[str]
+    # How many of the three selection methods picked it.
+    score: int
+    # Its most frequent nouns.
+    themes: list[str]
+
+
+class DocumentColor(BaseModel):
+    filename: str
+    color: str
+
+
+GraphFileKind = Literal["graph_html", "methods_html", "eigenvalues_png", "analysis_txt", "data_xlsx"]
+
+
+class GraphFile(BaseModel):
+    kind: GraphFileKind
+    filename: str
+
+
+class GraphExploration(BaseModel):
+    id: str
+    collection: str
+    prompt: str
+    # Every retrieved chunk, coloured by document.
+    graph: GraphData
+    # Only the chunks a selection method picked, coloured by method.
+    methods_graph: GraphData
+    # Sorted eigenvalues of the graph's normalised Laplacian.
+    eigenvalues: list[float]
+    ranked_chunks: list[RankedChunk]
+    documents: list[DocumentColor]
+    method_colors: dict[str, str]
+    files: list[GraphFile]

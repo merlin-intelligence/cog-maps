@@ -244,7 +244,7 @@ avec la version Streamlit.
 |---|---|---|---|
 | 1 | **/manage/** (`7_Manage.py`) | S | Tableaux, confirmations de suppression, droits sur collections, ontologies et seeds. Sert à valider tout le modèle (API, types générés, Query, composants). |
 | 2 | **/ask/** (`3_Chat.py`) ✅ | M | Appel LLM de plusieurs secondes : route `def` (threadpool) et état de chargement. **Streaming de la réponse en SSE** dès cette page si le client LLM le permet. Footer des impacts LLM, export. |
-| 3 | **/explore graphs/** (`4_Graph_Explorer.py`) | M | Calcul long. Rendu **natif** du graphe avec vis-network à partir des données (cf. phase 0). Les onglets méthodes, valeurs propres et chunks deviennent des composants. Fichiers HTML et Excel toujours téléchargeables par une route authentifiée. |
+| 3 | **/explore graphs/** (`4_Graph_Explorer.py`) ✅ | M | Calcul long. Rendu **natif** du graphe avec vis-network à partir des données (cf. phase 0). Les onglets méthodes, valeurs propres et chunks deviennent des composants. Fichiers HTML et Excel toujours téléchargeables par une route authentifiée. |
 | 4 | **/analyze corpus/** (`2_Corpus_Analysis.py`) | M | L'API renvoie des données, les graphiques sont rendus côté front (types de documents, tailles, topics, quasi-doublons). Le nuage de mots reste une image générée côté serveur. Cache par collection. |
 | 5 | **/enrich corpus/** (`1_Ingest.py`) | L | Upload multiple avec progression (`multipart`, limites de taille). Suivi des jobs par polling (`refetchInterval` 2 s) et logs incrémentaux via `after_rowid`. Chemins locaux réservés aux admins. **Google Drive OAuth** : voir les risques. SharePoint. |
 | 6 | **/explore ontology/** (`5_Ontology_Explorer.py`) | L | Quatre onglets routés (ask, browse, SPARQL, seeds). La conversation (`SearchConversation`) est stockée côté serveur par session. Éditeur SPARQL avec coloration (CodeMirror). Explorateur d'ontologie : iframe dans un premier temps, version native en phase 4. |
@@ -319,6 +319,26 @@ question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
   arrête le modèle. Une réponse qui échoue en cours de route n'est pas gardée.
 - Chaque question reste indépendante,
   comme dans Streamlit ; les échanges s'empilent sur la page, le plus récent en haut.
+
+**3. /explore graphs/ — ✅ faite.**
+
+- API : `POST /api/graphs` (collection et prompt) lance `GraphExplorer` et renvoie les
+  deux graphes en données (nœuds, arêtes, couleurs, tailles), les valeurs propres, les
+  passages classés et les couleurs des documents et des méthodes. Une collection vide
+  est refusée (409). Les fichiers produits (graphes HTML, valeurs propres en PNG,
+  analyse, données Excel) sont lus en mémoire, puis leur dossier temporaire est
+  supprimé ; la session garde ceux des 5 dernières explorations pour
+  `GET /api/graphs/{id}/files/{kind}` (pièce jointe). Logique dans
+  `cogmaps/services/graphs.py`.
+- Front : rendu **natif** des graphes avec vis-network (la bibliothèque de pyvis),
+  mêmes réglages physiques que la page Streamlit, mise en page reproductible, physique
+  arrêtée une fois stabilisée ; un clic sur un nœud affiche son passage dans un
+  panneau ; légendes par document ou par méthode. Valeurs propres en graphique SVG
+  natif (survol, zone « near zero », vue tableau) ; passages classés par consensus
+  avec thèmes ; menu de téléchargement. La page et vis-network (bloc `graph`, 160 Ko
+  gzip) sont chargés à la première visite.
+- À améliorer si besoin : les passages isolés sont repoussés loin du groupe principal,
+  ce qui rapetisse le graphe à l'ajustement (même comportement que pyvis).
 
 ## Phase 3 : bascule
 
