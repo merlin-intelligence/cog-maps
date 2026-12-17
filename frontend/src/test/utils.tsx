@@ -8,7 +8,8 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 
 type Reply = [status: number, body?: unknown]
-type Handler = Reply | ((request: Request) => Reply | Promise<Reply>)
+/** A reply, or a whole `Response` (a stream, other headers). */
+type Handler = Reply | ((request: Request) => Reply | Response | Promise<Reply | Response>)
 
 export type RecordedRequest = { method: string; path: string; headers: Headers; body: unknown }
 
@@ -31,11 +32,13 @@ export function mockApi(handlers: Record<string, Handler>) {
         body: text ? JSON.parse(text) : undefined,
       })
       const handler = handlers[key]
-      const [status, body] = handler
+      const reply: Reply | Response = handler
         ? typeof handler === 'function'
           ? await handler(input)
           : handler
         : [404, { error: { code: 'not_found', message: 'Not found.' } }]
+      if (reply instanceof Response) return reply
+      const [status, body] = reply
       return new Response(body === undefined ? null : JSON.stringify(body), {
         status,
         headers: { 'Content-Type': 'application/json' },
@@ -85,4 +88,27 @@ export function signedInApi(extra: Record<string, Handler> = {}) {
     'GET /api/status': [200, { qdrant: true, oxigraph: false }],
     ...extra,
   })
+}
+
+/** A stream of server-sent events whose pieces the test sends when it wants. */
+export function eventStream() {
+  const encoder = new TextEncoder()
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({ start: (c) => void (controller = c) })
+  return {
+    response: () => new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+    /** Sends raw text: events, parts of events, comments. */
+    sendRaw: (text: string) => controller.enqueue(encoder.encode(text)),
+    send: (...events: unknown[]) =>
+      controller.enqueue(encoder.encode(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''))),
+    close: () => controller.close(),
+  }
+}
+
+/** A finished stream of server-sent events. */
+export function eventsResponse(...events: unknown[]) {
+  const stream = eventStream()
+  stream.send(...events)
+  stream.close()
+  return stream.response()
 }

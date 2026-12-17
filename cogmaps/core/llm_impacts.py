@@ -20,6 +20,8 @@ every request is also traced to Langfuse through litellm's ``langfuse_otel`` cal
 Callers use :func:`completion_with_retry` (or :func:`acompletion_with_retry` from the
 async agents), which retry rate limits (HTTP 429) and transient errors under a
 :class:`RetryPolicy` — patient for background jobs, short when someone waits on a page.
+:func:`stream_completion_with_retry` streams the answer instead: it retries only
+until the first chunk arrives, and reports the request's impacts once it ends.
 """
 from __future__ import annotations
 
@@ -127,6 +129,29 @@ def tracked_completion(**kwargs):
         except Exception:  # noqa: BLE001 — impact reporting must never break a request
             logger.exception("Could not estimate the impacts of an LLM request")
     return response
+
+
+def tracked_stream(sink: Callable[[LLMCallImpact], None] | None, **kwargs) -> Iterator[Any]:
+    """``litellm.completion(stream=True, **kwargs)``'s chunks, then the request's impacts to ``sink``.
+
+    The impacts are reported when the stream ends, also when it fails or its reader
+    stops early: the tokens produced so far were paid for all the same. The usage the
+    provider sends in the last chunk is used, or else litellm counts the tokens.
+    """
+    start = time.perf_counter()
+    chunks: list[Any] = []
+    try:
+        for chunk in litellm.completion(stream=True, **kwargs):
+            chunks.append(chunk)
+            yield chunk
+    finally:
+        if sink is not None and chunks:
+            latency = time.perf_counter() - start
+            try:
+                response = litellm.stream_chunk_builder(chunks, messages=kwargs.get("messages"))
+                sink(estimate_impacts(kwargs["model"], response, latency))
+            except Exception:  # noqa: BLE001 — impact reporting must never break a request
+                logger.exception("Could not estimate the impacts of a streamed LLM request")
 
 
 @dataclass(frozen=True)
@@ -238,6 +263,48 @@ def completion_with_retry(
                 raise
         if wait:
             _sleep(wait)
+
+
+def stream_completion_with_retry(
+    *,
+    retry: RetryPolicy = INTERACTIVE_RETRY,
+    log: Callable[[str], None] = logger.warning,
+    record: Callable[[LLMCallImpact], None] | None = None,
+    **kwargs,
+) -> Iterator[Any]:
+    """:func:`tracked_stream`, retried under ``retry`` until its first chunk arrives.
+
+    Once text has been sent on, a failure is raised: retrying would repeat it. The
+    impacts go to ``record``, or else to the sink active when this is called (the
+    stream may be read from other threads, where the context differs)."""
+    sink = record if record is not None else _sink.get()
+    return _retrying_stream(retry, log, sink, _without_sdk_retries(kwargs))
+
+
+def _retrying_stream(
+    policy: RetryPolicy, log: Callable[[str], None], sink: Callable[[LLMCallImpact], None] | None,
+    kwargs: dict[str, Any],
+) -> Iterator[Any]:
+    retries = _Retries(policy, log)
+    while True:
+        stream = tracked_stream(sink, **kwargs)
+        try:
+            first = next(stream)
+        except StopIteration:
+            return
+        except _RETRYABLE_ERRORS as exc:
+            wait = retries.wait_after(exc, kwargs)
+            if wait is None:
+                raise
+            if wait:
+                _sleep(wait)
+            continue
+        try:
+            yield first
+            yield from stream
+        finally:
+            stream.close()  # a reader that stops early: the request's impacts are reported now
+        return
 
 
 async def acompletion_with_retry(

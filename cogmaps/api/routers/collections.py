@@ -48,7 +48,7 @@ CollectionId = Annotated[str, Path(min_length=1, max_length=255)]
 IngestionDate = Annotated[datetime.date, Query(description="Day the documents were ingested (YYYY-MM-DD).")]
 
 
-def _store(session: Session) -> QdrantStore:
+def session_qdrant(session: Session) -> QdrantStore:
     """The session's Qdrant, or 503 when it's unreachable (so listings aren't silently empty)."""
     settings = session_settings(session)
     if not backend.qdrant_reachable(settings.qdrant_host, settings.qdrant_port):
@@ -70,7 +70,9 @@ def _visible(session: Session, store: QdrantStore) -> list[CollectionSummary]:
     ]
 
 
-def _find(session: Session, store: QdrantStore, collection: str, *, write: bool = False) -> CollectionSummary:
+def find_collection(
+    session: Session, store: QdrantStore, collection: str, *, write: bool = False,
+) -> CollectionSummary:
     """The collection, or 404 when it doesn't exist or the caller can't see it (403 if read-only)."""
     ensure_collection_access(session, collection, write=write)
     found = next((c for c in _visible(session, store) if c.id == collection), None)
@@ -87,14 +89,14 @@ def _raise(e: manage.ManageError) -> NoReturn:
 @router.get("/collections", response_model=list[CollectionSummary], responses={503: {"model": ErrorResponse}})
 def list_collections(session: CurrentSession) -> list[CollectionSummary]:
     """The caller's own collections and the public ones, sorted by label."""
-    return _visible(session, _store(session))
+    return _visible(session, session_qdrant(session))
 
 
 @router.get("/collections/{collection}", response_model=CollectionDetail,
             responses={**_NOT_FOUND, 503: {"model": ErrorResponse}})
 def get_collection(collection: CollectionId, session: CurrentSession) -> CollectionDetail:
-    store = _store(session)
-    summary = _find(session, store, collection)
+    store = session_qdrant(session)
+    summary = find_collection(session, store, collection)
     chunk_count, _ = store.collection_stats(collection)
     known = backend.oxigraph_reachable()
     ontologies = [OntologyInfo(id=o.id, name=o.name) for o in manage.collection_ontologies(collection)] if known else []
@@ -118,8 +120,8 @@ def _document_info(filename: str, days: dict[str, int]) -> DocumentInfo:
             responses={**_NOT_FOUND, 503: {"model": ErrorResponse}})
 def list_documents(collection: CollectionId, session: CurrentSession) -> list[DocumentInfo]:
     """Every document of the collection by filename, with the days its chunks were added."""
-    store = _store(session)
-    _find(session, store, collection)
+    store = session_qdrant(session)
+    find_collection(session, store, collection)
     inventory = backend.collection_inventory(store.host, store.port, collection)
     return [_document_info(name, days) for name, days in sorted(inventory.items())]
 
@@ -129,8 +131,8 @@ def delete_documents_of_day(
     collection: CollectionId, date: IngestionDate, session: CurrentSession,
 ) -> DocumentsDeleted:
     """Delete everything added to the collection on ``date``."""
-    store = _store(session)
-    _find(session, store, collection, write=True)
+    store = session_qdrant(session)
+    find_collection(session, store, collection, write=True)
     deleted = manage.delete_documents(store, collection, date=date)
     return DocumentsDeleted(documents=len(deleted), chunks=sum(deleted.values()))
 
@@ -144,8 +146,8 @@ def delete_document(
     )] = None,
 ) -> DocumentsDeleted:
     """Delete a document, or only what of it was added on ``date``; 404 if there's nothing to delete."""
-    store = _store(session)
-    _find(session, store, collection, write=True)
+    store = session_qdrant(session)
+    find_collection(session, store, collection, write=True)
     deleted = manage.delete_documents(store, collection, filename=filename, date=date)
     if not deleted:
         raise ApiError(404, "not_found",
@@ -156,8 +158,8 @@ def delete_document(
 @router.delete("/collections/{collection}", response_model=DeletionReport, responses=_DELETE_ERRORS)
 def delete_collection(collection: CollectionId, session: CurrentSession) -> DeletionReport:
     """Delete the collection with its ontologies, their jobs and its domain blueprint."""
-    store = _store(session)
-    _find(session, store, collection, write=True)
+    store = session_qdrant(session)
+    find_collection(session, store, collection, write=True)
     try:
         return DeletionReport(steps=manage.delete_collection(store, collection))
     except manage.ManageError as e:
@@ -171,8 +173,8 @@ def delete_ontology(
     session: CurrentSession,
 ) -> DeletionReport:
     """Delete one of the collection's ontologies; the collection itself is never touched."""
-    store = _store(session)
-    _find(session, store, collection, write=True)
+    store = session_qdrant(session)
+    find_collection(session, store, collection, write=True)
     if not backend.oxigraph_reachable():
         raise ApiError(503, "oxigraph_unavailable", "Oxigraph is unreachable.")
     if ontology_id not in {o.id for o in manage.collection_ontologies(collection)}:

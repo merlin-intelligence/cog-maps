@@ -1,9 +1,12 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
 afterEach(() => cleanup())
+
+// Some pages load on first visit (lazy routes): a slow or busy machine needs more than the default 1 s.
+configure({ asyncUtilTimeout: 5000 })
 
 // jsdom lacks these browser APIs, which Radix and the sidebar use.
 if (!window.matchMedia) {

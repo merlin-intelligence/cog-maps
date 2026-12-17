@@ -52,7 +52,7 @@ export const sectionGroups: SectionGroup[] = [
         title: 'Ask',
         description: 'Ask questions over your corpus with hybrid graph and similarity retrieval.',
         icon: MessagesSquare,
-        available: false,
+        available: true,
         usesLlm: true,
       },
       {

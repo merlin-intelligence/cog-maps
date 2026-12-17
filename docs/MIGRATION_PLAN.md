@@ -243,7 +243,7 @@ avec la version Streamlit.
 | Ordre | Page | Taille | Points d'attention |
 |---|---|---|---|
 | 1 | **/manage/** (`7_Manage.py`) | S | Tableaux, confirmations de suppression, droits sur collections, ontologies et seeds. Sert à valider tout le modèle (API, types générés, Query, composants). |
-| 2 | **/ask/** (`3_Chat.py`) | M | Appel LLM de plusieurs secondes : route `def` (threadpool) et état de chargement. **Streaming de la réponse en SSE** dès cette page si le client LLM le permet. Footer des impacts LLM, export. |
+| 2 | **/ask/** (`3_Chat.py`) ✅ | M | Appel LLM de plusieurs secondes : route `def` (threadpool) et état de chargement. **Streaming de la réponse en SSE** dès cette page si le client LLM le permet. Footer des impacts LLM, export. |
 | 3 | **/explore graphs/** (`4_Graph_Explorer.py`) | M | Calcul long. Rendu **natif** du graphe avec vis-network à partir des données (cf. phase 0). Les onglets méthodes, valeurs propres et chunks deviennent des composants. Fichiers HTML et Excel toujours téléchargeables par une route authentifiée. |
 | 4 | **/analyze corpus/** (`2_Corpus_Analysis.py`) | M | L'API renvoie des données, les graphiques sont rendus côté front (types de documents, tailles, topics, quasi-doublons). Le nuage de mots reste une image générée côté serveur. Cache par collection. |
 | 5 | **/enrich corpus/** (`1_Ingest.py`) | L | Upload multiple avec progression (`multipart`, limites de taille). Suivi des jobs par polling (`refetchInterval` 2 s) et logs incrémentaux via `after_rowid`. Chemins locaux réservés aux admins. **Google Drive OAuth** : voir les risques. SharePoint. |
@@ -292,6 +292,33 @@ question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
 - Composants partagés créés : `CollectionPicker`, `DataTable` (TanStack Table v8 : tri,
   filtre, pagination), `ConfirmDialog` (saisie de confirmation, reste ouvert en cas
   d'erreur).
+
+**2. /ask/ — ✅ faite.**
+
+- API en deux temps, pour montrer les références avant la réponse :
+  `POST /api/ask` (recherche par similarité et par graphe, renvoie les références et
+  un identifiant de question gardé dans la session, 10 au plus) puis
+  `POST /api/ask/{id}/answer` (rédaction par le LLM, **en streaming SSE** : événements
+  `delta`, puis `done` ou `error`, typés dans le contrat OpenAPI). `GET /api/llm-calls?page=ask`
+  alimente le footer des impacts. Logique dans `cogmaps/services/ask.py` ;
+  `rag/pipeline.py` découpé en `retrieve_context`, `build_context` et
+  `generate_answer` ou `stream_answer` (Streamlit garde `answer_question`).
+- Modèle LLM vérifié **avant** la recherche (409 avec un message propre au
+  fournisseur) ; modèle d'embedding et spaCy préchargés en tâche de fond au démarrage
+  de l'API, qui démarre toujours vite.
+- Front : réponse rendue en Markdown (sans HTML brut), citations `[n]` cliquables qui
+  font défiler jusqu'à la référence et la mettent en évidence ; références avec score
+  de similarité, méthodes de graphe et passages laissés hors contexte ; copie et
+  téléchargement avec références ; nouvel essai en cas d'échec ; footer des impacts
+  (EcoLogits). La page et le rendu Markdown sont chargés à la première visite
+  (route `lazy`, bloc `markdown` séparé).
+- Streaming : `stream_completion_with_retry` (`core/llm_impacts.py`) ne retente qu'avant
+  le premier morceau, et enregistre les impacts en fin de flux, même interrompu
+  (l'usage vient du dernier morceau, sinon litellm compte les jetons) ; blocs
+  `<think>` filtrés au fil de l'eau ; quitter la page ferme la connexion, ce qui
+  arrête le modèle. Une réponse qui échoue en cours de route n'est pas gardée.
+- Chaque question reste indépendante,
+  comme dans Streamlit ; les échanges s'empilent sur la page, le plus récent en haut.
 
 ## Phase 3 : bascule
 

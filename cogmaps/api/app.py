@@ -17,11 +17,12 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from cogmaps.api.errors import error_body, install_error_handlers
-from cogmaps.api.routers import auth, collections, settings
+from cogmaps.api.routers import ask, auth, collections, settings
 from cogmaps.api.schemas import Health
 from cogmaps.api.sessions import SessionStore
 from cogmaps.config import FRONTEND_DIST_DIR
-from cogmaps.services.settings import detect_devices
+from cogmaps.services.resources import get_embedder, load_nlp
+from cogmaps.services.settings import default_user_settings, detect_devices
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,18 @@ async def _lifespan(_: FastAPI):
     # Importing torch takes long on a cold disk: do it in the background, so the
     # first settings request doesn't wait for it.
     threading.Thread(target=detect_devices, name="detect-devices", daemon=True).start()
+    # Same for the models a first question needs: minutes on a cold disk otherwise.
+    threading.Thread(target=_warm_up_models, name="warm-up-models", daemon=True).start()
     yield
+
+
+def _warm_up_models() -> None:
+    try:
+        get_embedder(default_user_settings().device)
+        load_nlp()
+    except Exception:
+        # Not fatal: the first question loads them, and reports the error if it persists.
+        logger.warning("Could not load the models in advance", exc_info=True)
 
 
 def _mount_frontend(app: FastAPI, dist: Path) -> None:
@@ -109,6 +121,7 @@ def create_app(*, frontend_dist: Path = FRONTEND_DIST_DIR) -> FastAPI:
     api.include_router(auth.router)
     api.include_router(settings.router)
     api.include_router(collections.router)
+    api.include_router(ask.router)
     app.include_router(api)
 
     _mount_frontend(app, frontend_dist)

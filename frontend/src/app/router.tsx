@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { createBrowserRouter, type RouteObject } from 'react-router'
 
 import { AppShell } from '@/components/layout/app-shell'
@@ -16,6 +16,11 @@ const migratedPages: Record<string, ReactNode> = {
   '/manage': <ManagePage />,
 }
 
+/** Heavier pages, loaded on first visit: they bring their own libraries (Markdown…). */
+const lazyPages: Record<string, () => Promise<{ Component: ComponentType }>> = {
+  '/ask': async () => ({ Component: (await import('@/pages/ask/ask-page')).AskPage }),
+}
+
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage />, errorElement: <RouteErrorPage /> },
   {
@@ -31,7 +36,9 @@ export const routes: RouteObject[] = [
       // Each section gets its own page as it is migrated (phase 2); until then, a placeholder.
       ...allSections.map((section) => ({
         path: section.path.slice(1),
-        element: migratedPages[section.path] ?? <SectionPlaceholderPage section={section} />,
+        ...(lazyPages[section.path]
+          ? { lazy: lazyPages[section.path] }
+          : { element: migratedPages[section.path] ?? <SectionPlaceholderPage section={section} /> }),
       })),
       { path: '*', element: <NotFoundPage /> },
     ],
