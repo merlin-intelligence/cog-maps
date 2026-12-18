@@ -126,6 +126,9 @@ def test_login_rotates_the_session_id(client):
     _login(client)
     second = client.cookies[SESSION_COOKIE]
     assert first != second
+    # Send the old id alone: set() next to the server's cookie would send both,
+    # in an order that depends on the Python version.
+    client.cookies.clear()
     client.cookies.set(SESSION_COOKIE, first)
     assert client.get("/api/me").status_code == 401
 
@@ -142,6 +145,7 @@ def test_logout_ends_the_session(client):
     token = _login(client)
     old = client.cookies[SESSION_COOKIE]
     assert client.post("/api/auth/logout", headers={CSRF: token}).status_code == 204
+    client.cookies.clear()
     client.cookies.set(SESSION_COOKIE, old)
     assert client.get("/api/me").status_code == 401
 
