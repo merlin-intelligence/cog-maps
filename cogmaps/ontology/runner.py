@@ -207,6 +207,13 @@ class OntologyJobRunner:
                 self.store.set_status(job_id, "failed")
                 self.store.append_log(job_id, f"Unexpected runner error:\n{traceback.format_exc()}")
             finally:
+                # The job added or changed a graph: the pages reading this process's
+                # cached graph listings must see it.
+                from cogmaps.services.backend import clear_oxigraph_caches
+                from cogmaps.services.ontologies import turtle
+
+                clear_oxigraph_caches()
+                turtle.clear()
                 self._queue.task_done()
 
     async def _run(self, job_id: str) -> None:

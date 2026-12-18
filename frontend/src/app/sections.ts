@@ -82,7 +82,7 @@ export const sectionGroups: SectionGroup[] = [
         title: 'Build ontology',
         description: 'Build, merge, edit and reason over OWL ontologies from your documents.',
         icon: Workflow,
-        available: false,
+        available: true,
         usesLlm: true,
       },
     ],

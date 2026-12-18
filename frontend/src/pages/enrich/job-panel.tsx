@@ -1,9 +1,10 @@
 import { BarChart3, ChevronDown, CircleAlert, CircleCheck, MessagesSquare } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { errorMessage } from '@/api/client'
-import { isActive, useIngestJob, type IngestJob, type JobLogLine } from '@/api/ingest'
+import { isActive, useIngestJob, type IngestJob } from '@/api/ingest'
+import { JobLog } from '@/components/job-log'
 import { PageSection } from '@/components/page-section'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -55,30 +56,6 @@ function Progress({ job }: { job: IngestJob }) {
             : 'No file processed.'}
       </p>
     </div>
-  )
-}
-
-/** The job's log, kept scrolled to the latest line unless the reader scrolled up. */
-function ProcessingLog({ lines, open }: { lines: JobLogLine[]; open: boolean }) {
-  const box = useRef<HTMLPreElement>(null)
-  const pinned = useRef(true)
-  useEffect(() => {
-    if (open && pinned.current && box.current) box.current.scrollTop = box.current.scrollHeight
-  }, [lines, open])
-  if (!open) return null
-  return (
-    <pre
-      ref={box}
-      tabIndex={0}
-      aria-label="Processing log"
-      onScroll={(event) => {
-        const el = event.currentTarget
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-      }}
-      className="max-h-80 overflow-auto rounded-lg border bg-background p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap"
-    >
-      {lines.length > 0 ? lines.map((line) => line.message).join('\n') : 'No log yet.'}
-    </pre>
   )
 }
 
@@ -183,7 +160,7 @@ export function JobPanel({ jobId }: { jobId: string }) {
             ({formatNumber(lines.length)})
           </span>
         </Button>
-        <ProcessingLog lines={lines} open={open} />
+        <JobLog lines={lines} open={open} />
       </div>
     </PageSection>
   )

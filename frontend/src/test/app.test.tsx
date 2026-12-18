@@ -99,12 +99,9 @@ describe('signed-in shell', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /glm-5.3/ })).not.toBeInTheDocument())
   })
 
-  it('shows a placeholder for a section not migrated yet, and a 404 for unknown pages', async () => {
+  it('shows a 404 for unknown pages', async () => {
     signedInApi()
-    const { router } = renderApp('/ontology/build')
-    expect(await screen.findByRole('heading', { name: 'Build ontology' })).toBeInTheDocument()
-    expect(screen.getByText('Coming to the new interface')).toBeInTheDocument()
-    await router.navigate('/nowhere')
+    renderApp('/nowhere')
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
   })
 

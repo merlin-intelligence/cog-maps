@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -574,3 +574,190 @@ class SeedTask(BaseModel):
     started_at: datetime.datetime
     # OLAF's report once done, or why it failed.
     message: str
+
+
+# ── Build ontology ──
+
+OntologyOrigin = Literal["build", "merge", "edit"]
+BuildJobKind = Literal["build", "merge", "edit", "reasoning"]
+DomainMode = Literal["none", "llm", "manual"]
+
+
+class BuildOntology(BaseModel):
+    id: str
+    # "" for the collection's default ontology.
+    name: str
+    # build: from documents; merge: two ontologies merged; edit: a copy edited by chat.
+    origin: OntologyOrigin
+    # Already in Oxigraph (a build that failed before its first concept has none).
+    has_content: bool
+    # A job is running on it.
+    busy: bool
+
+
+class DiscoveryModel(BaseModel):
+    """The model domain discovery runs with: set on the server, not by the user."""
+    model: str
+    ready: bool
+
+
+class BuildCollection(BaseModel):
+    """What building an ontology of a collection starts from."""
+    collection: str
+    ontologies: list[BuildOntology]
+    # The collection's documents, which a build reads.
+    documents: list[str]
+    # The seed ontologies loaded, which a build can reuse terms from.
+    seeds: list[str]
+    discovery: DiscoveryModel
+
+
+class DomainBlueprint(BaseModel):
+    inferred_domain: str
+    epistemological_nature: str
+    generated_at: str | None
+    # Documents in the collection when it was discovered.
+    source_document_count: int | None
+    # Its text was edited by hand.
+    edited: bool
+    # The guidelines given to the agent (markdown).
+    text: str
+
+
+class DomainGuidance(BaseModel):
+    """Optional text added to the building agent's prompt, to tailor it to the collection."""
+    # Discovered by the LLM (then possibly edited), or None.
+    blueprint: DomainBlueprint | None
+    # Written by hand, or None.
+    manual: str | None
+    # Where hand-written guidelines can start from.
+    template: str
+
+
+class GuidanceText(BaseModel):
+    text: str = Field(max_length=50_000)
+
+
+class BuildJob(BaseModel):
+    id: str
+    kind: BuildJobKind
+    status: JobStatus
+    ontology_id: str
+    # The model of its agent ("" for a copy).
+    model: str
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+    # Build: agent iterations; reasoning: steps (0 of 0 until known).
+    progress_current: int
+    progress_total: int
+    # What it was launched with (seed_ids, domain_mode; reference/other; source; reasoning options).
+    options: dict[str, Any]
+    # What it did, once done: build {pending_chunks}; reasoning {changes, checks…}; merge {equivalent…}.
+    result: dict[str, Any] | list[Any] | None
+
+
+class BuildJobProgress(BaseModel):
+    job: BuildJob
+    # Log lines after the ``after`` cursor sent, oldest first: pass the last id back.
+    logs: list[JobLogLine]
+
+
+class OntologyBuildState(BaseModel):
+    """One ontology on the Build page: its jobs, what a build defaults to, its backups."""
+    ontology: BuildOntology
+    # The latest job of each kind it has had.
+    jobs: dict[str, BuildJob]
+    # The latest build's choices, for the next one.
+    domain_mode: DomainMode
+    seed_ids: list[str]
+    # Backups taken before reasoning runs and chat edits, latest first (ids are timestamps).
+    backups: list[str]
+
+
+class BuildRequest(BaseModel):
+    """Build an existing ontology (extends it), or a new one named ``name``."""
+    ontology_id: str | None = Field(default=None, max_length=255)
+    name: str | None = Field(default=None, max_length=64)
+    documents: list[str] = Field(min_length=1)
+    domain_mode: DomainMode = "none"
+    seed_ids: list[str] = []
+
+
+class SourceOntology(BaseModel):
+    """An ontology of a collection the caller can see: one to merge or copy."""
+    collection: str = Field(min_length=1, max_length=255)
+    id: str = Field(min_length=1, max_length=255)
+
+
+class MergeRequest(BaseModel):
+    """Merge ``other`` into ``reference`` as a new ontology named ``name`` (both left unchanged)."""
+    name: str = Field(min_length=1, max_length=64)
+    # Kept as it is: an entity of the other meaning the same thing is merged into its own.
+    reference: SourceOntology
+    other: SourceOntology
+    # Correspondences the LLM is less sure of are only listed in the alignment, not applied.
+    min_confidence: float = Field(default=0.7, ge=0.5, le=0.95)
+
+
+class CopyRequest(BaseModel):
+    """Copy ``source`` (left unchanged) into a new ontology named ``name``, to edit it by chat."""
+    name: str = Field(min_length=1, max_length=64)
+    source: SourceOntology
+
+
+class ReasoningRequest(BaseModel):
+    max_rounds: int = Field(default=3, ge=1, le=10)
+    # Merge duplicate classes first.
+    dedup: bool = True
+    # Also connect classes and individuals linked to nothing.
+    fix_orphans: bool = True
+    # Declare disjoint sibling classes once consistent.
+    enrich_disjointness: bool = True
+    # Write in what the ontology entails, marked as inferred.
+    infer: bool = True
+    # Have the agent review each inference before it is written.
+    review_inferences: bool = True
+
+
+# ── Ontology editing (chat) ──
+
+class EditChange(BaseModel):
+    """A change the editing agent proposed, and what became of it."""
+    id: int
+    description: str
+    reason: str
+    status: Literal["proposed", "applied", "failed", "discarded", "undone"]
+    # What applying it said (an error when it failed).
+    result: str
+
+
+class EditTurnView(BaseModel):
+    request: str
+    answer: str
+    changes: list[EditChange]
+    # The agent's reads: "tool(args) → result", one line each.
+    tool_log: list[str]
+    # Its applied changes can be undone (the last turn that applied some).
+    undoable: bool
+
+
+class EditChat(BaseModel):
+    """The conversation with the editing agent about one ontology (kept per session)."""
+    turns: list[EditTurnView]
+    # The operation running: a request to the agent, applying changes, or undoing them.
+    running: Literal["ask", "apply", "undo"] | None
+    # The request being answered, until its turn arrives.
+    request: str | None
+    # The progress messages of the running (or last) operation.
+    log: list[str]
+    # Why the last operation failed.
+    error: str | None
+
+
+class EditRequest(BaseModel):
+    request: str = Field(min_length=1, max_length=4000)
+
+
+class ApplyRequest(BaseModel):
+    # The ids of the last turn's proposed changes to apply; the others are discarded.
+    changes: list[int] = Field(min_length=1)

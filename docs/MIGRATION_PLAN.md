@@ -242,13 +242,13 @@ avec la version Streamlit.
 
 | Ordre | Page | Taille | Points d'attention |
 |---|---|---|---|
-| 1 | **/manage/** (`7_Manage.py`) | S | Tableaux, confirmations de suppression, droits sur collections, ontologies et seeds. Sert à valider tout le modèle (API, types générés, Query, composants). |
+| 1 | **/manage/** (`7_Manage.py`) — ✅ | S | Tableaux, confirmations de suppression, droits sur collections, ontologies et seeds. Sert à valider tout le modèle (API, types générés, Query, composants). |
 | 2 | **/ask/** (`3_Chat.py`) ✅ | M | Appel LLM de plusieurs secondes : route `def` (threadpool) et état de chargement. **Streaming de la réponse en SSE** dès cette page si le client LLM le permet. Footer des impacts LLM, export. |
 | 3 | **/explore graphs/** (`4_Graph_Explorer.py`) ✅ | M | Calcul long. Rendu **natif** du graphe avec vis-network à partir des données (cf. phase 0). Les onglets méthodes, valeurs propres et chunks deviennent des composants. Fichiers HTML et Excel toujours téléchargeables par une route authentifiée. |
 | 4 | **/analyse corpus/** (`2_Corpus_Analysis.py`) — ✅ | M | L'API renvoie des données, les graphiques sont rendus côté front (types de documents, tailles, topics, quasi-doublons). Le nuage de mots reste une image générée côté serveur. Cache par collection. |
 | 5 | **/enrich corpus/** (`1_Ingest.py`) — ✅ (envoi de fichiers seulement) | L | Upload multiple avec progression (`multipart`, limites de taille). Suivi des jobs par polling (`refetchInterval` 2 s) et logs incrémentaux via `after_rowid`. Chemins locaux réservés aux admins. **Google Drive OAuth** : voir les risques. SharePoint. |
 | 6 | **/explore ontology/** (`5_Ontology_Explorer.py`) — ✅ (seeds déplacés sur /manage/) | L | Quatre onglets routés (ask, browse, SPARQL, seeds). La conversation (`SearchConversation`) est stockée côté serveur par session. Éditeur SPARQL avec coloration (CodeMirror). Explorateur d'ontologie : iframe dans un premier temps, version native en phase 4. |
-| 7 | **/build ontology/** (`6_Ontology_Building.py`) | XL | ~1 100 lignes, à découper en sous-pages : `/build`, `/merge`, `/edit`, `/reasoning`, `/backups`. Découverte de domaine et blueprint, chat d'édition avec application et annulation, sauvegardes et restauration, vue Turtle (CodeMirror en lecture seule) et vue graphe, impacts LLM rafraîchis toutes les 5 s. |
+| 7 | **/build ontology/** (`6_Ontology_Building.py`) — ✅ | XL | ~1 100 lignes, à découper en sous-pages : `/build`, `/merge`, `/edit`, `/reasoning`, `/backups`. Découverte de domaine et blueprint, chat d'édition avec application et annulation, sauvegardes et restauration, vue Turtle (CodeMirror en lecture seule) et vue graphe, impacts LLM rafraîchis toutes les 5 s. |
 
 Pour chaque page :
 
@@ -423,6 +423,52 @@ question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
   une à la fois, suivie par polling (`/api/seeds/file`, `/api/seeds/url`,
   `/api/seeds/{id}/reindex`, `/api/seed-tasks`) ; suppression d'un seed refusée pendant
   une tâche (409).
+
+**7. /build ontology/** : une page, une collection modifiable et une ontologie
+(ou « New ontology… » avec son nom), puis une barre d'onglets pleine largeur dont les
+onglets s'appliquent à l'ontologie choisie en haut (retour du 18/12) : **Build** (l'étend ;
+une ontologie fusionnée ou copiée n'est pas étendue), **Reasoning** dès qu'elle a du
+contenu, **Merge** (la fusionne avec une
+autre, de n'importe quelle collection visible, dans une nouvelle : on choisit l'autre,
+laquelle des deux est la référence, et le nom), **Copy & edit** (la copie sous un nouveau nom pour la
+modifier par chat ; pour une copie, l'onglet s'appelle **Edit** et ouvre le chat), dans cet ordre (retour du 18/12).
+« New ontology… » ne propose que Build. L'onglet
+affiché d'abord est celui de l'origine de l'ontologie. Pas d'onglet
+Result (retour du 18/12) : un bouton « Open in Explore ontology », à côté du choix de
+l'ontologie et sous chaque job terminé, ouvre son onglet Browse sur /explore ontology/.
+Collection, ontologie et onglet dans l'URL. API sous `/api/build` (`routers/building.py`,
+`services/building.py`), écriture réservée aux collections modifiables (403 sinon).
+- **Build** : guidage du domaine, désactivé par défaut (retour du 18/12) : une case à
+  cocher l'active, puis on choisit découvert par un LLM ou écrit à la main
+  (découverte, blueprint modifiable, `GET/POST/PUT …/guidance…`), choix des documents
+  (tous par défaut, filtre au-delà de 8), seeds à réutiliser, lancement
+  (`POST …/builds`, 202, refusé si un job tourne déjà sur l'ontologie : 409). Le
+  modèle est celui de l'en-tête.
+- **Suivi des jobs** : `GET /api/build/jobs/{id}?after=` toutes les 2 s tant qu'il
+  tourne, seules les nouvelles lignes du journal sont demandées ; journal téléchargeable ;
+  à la fin, les ontologies et les sauvegardes sont relues. Le runner vide
+  désormais les caches Oxigraph et Turtle à la fin de chaque job.
+- **Reasoning** : options de Streamlit (doublons, orphelins, disjonction, inférences et
+  leur revue, nombre de tours), résultat du dernier passage (compteurs et tableau des
+  contrôles, avertissement si Pellet n'a pas pu tourner). **Sauvegardes** : liste,
+  téléchargement du Turtle, restauration confirmée (`POST …/backups/{id}/restore`).
+- Impacts LLM de l'ontologie sous la page, relus toutes les 5 s pendant un job.
+- Le dossier du front est `src/pages/ontology-build/` : `build/` est ignoré par le
+  `.gitignore` Python, et donc aussi par Tailwind, qui ne génère que les classes des
+  fichiers suivis.
+- **Merge** : l'ontologie choisie et une autre des collections visibles (l'une est la
+  référence, l'autre fusionnée dedans), confiance minimale, modèle de l'en-tête (`POST …/merges`, 202 ; nom déjà pris :
+  409). Résultat : entités fusionnées, liens de sous-classe ajoutés, correspondances non
+  appliquées, problèmes du contrôle final, alignement en tableau et en SSSOM
+  (`GET …/alignment`).
+- **Copy & edit** : copie de l'ontologie choisie (`POST …/copies`), puis chat avec
+  l'agent d'édition (`services/ontology_editing.py`) : une conversation par session et
+  par ontologie, gardée côté serveur. Chaque opération (question, application, annulation)
+  tourne dans un thread, la page interroge `GET …/chat` toutes les 1,5 s pendant qu'elle
+  tourne et affiche son journal ; quitter la page ne perd rien. On coche les changements
+  proposés à appliquer (sauvegarde avant), on peut annuler les derniers appliqués
+  (restauration et réindexation). Appliquer ou annuler réserve l'ontologie : aucun job ne
+  démarre dessus pendant ce temps, et inversement (409).
 
 ## Phase 3 : bascule
 

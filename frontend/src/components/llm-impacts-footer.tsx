@@ -64,7 +64,12 @@ const columns: ColumnDef<LLMCall>[] = [
 /** The environmental impact of the language model requests made from a page, this session. */
 export function LlmImpactsFooter({ page }: { page: string }) {
   const calls = useLlmCalls(page)
-  const list = useMemo(() => calls.data ?? [], [calls.data])
+  return <LlmImpacts calls={calls.data} />
+}
+
+/** The environmental impact of these language model requests. */
+export function LlmImpacts({ calls }: { calls: LLMCall[] | undefined }) {
+  const list = useMemo(() => calls ?? [], [calls])
 
   const estimated = list.filter((c) => c.energy_kwh !== null)
   // Some requests without an estimate: the totals only cover part of them, a lower bound.

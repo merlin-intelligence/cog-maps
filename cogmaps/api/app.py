@@ -20,6 +20,7 @@ from cogmaps.api.errors import error_body, install_error_handlers
 from cogmaps.api.routers import (
     ask,
     auth,
+    building,
     collections,
     corpus,
     graphs,
@@ -137,6 +138,7 @@ def create_app(*, frontend_dist: Path = FRONTEND_DIST_DIR) -> FastAPI:
     api.include_router(ingest.router)
     api.include_router(ontologies.router)
     api.include_router(seeds.router)
+    api.include_router(building.router)
     app.include_router(api)
 
     _mount_frontend(app, frontend_dist)
