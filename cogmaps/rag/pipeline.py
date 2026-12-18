@@ -2,38 +2,32 @@
 from __future__ import annotations
 
 import tempfile
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 from cogmaps.config import MAX_CONTEXT_CHARS
-from cogmaps.core.embeddings import EmbeddingModel
 from cogmaps.graph.explorer import GraphExplorer
 from cogmaps.qdrant.store import QdrantStore
 
-
-@dataclass
-class AnswerResult:
-    """Result of :func:`answer_question`: the LLM answer plus the chunks used as context."""
-    answer: str
-    retrieved: list[dict] = field(default_factory=list)
+if TYPE_CHECKING:
+    from cogmaps.core.embeddings import EmbeddingModel
 
 
-def answer_question(
+def retrieve_context(
     store: QdrantStore,
     embedder: EmbeddingModel,
     nlp,
-    llm_client,
     collection: str,
     prompt: str,
     num_similar: int,
     num_graph: int,
-) -> AnswerResult:
-    """Retrieve context (similarity search + graph exploration) and generate an answer.
+) -> list[dict]:
+    """The chunks to answer ``prompt`` from: similarity search, then graph exploration.
 
     Blends plain cosine-similarity retrieval with up to ``num_graph`` new chunks from
     the Graph Explorer's consensus ranking (spectral attention / semantic bridges /
-    supported diversity), then asks ``llm_client`` to answer
-    ``prompt`` citing chunk numbers. ``llm_client`` exposes ``chat(system_prompt, user_content)``
-    (see :mod:`cogmaps.rag.llm_clients`).
+    supported diversity). Each chunk is a dict with ``text``, ``filename``,
+    ``chunk_number``, ``source_type``, ``methods`` and ``score`` (``None`` for graph chunks).
     """
     # 1. Similarity retrieval
     query_vec = embedder.encode_query(prompt).tolist()
@@ -44,7 +38,7 @@ def answer_question(
 
     # 2. Graph retrieval (spectral_attention/semantic_bridge/supported_diversity)
     # — only ranked_chunks is used below, so skip pyvis HTML/Excel rendering
-    # (render_artifacts=False) that the Graph Explorer page needs but a chat answer doesn't.
+    # (render_artifacts=False) that the Explore graphs page needs but a chat answer doesn't.
     with tempfile.TemporaryDirectory() as tmp_dir:
         explorer = GraphExplorer(nlp, store=store, embedder=embedder)
         artifacts = explorer.explore(collection, prompt, output_dir=tmp_dir, render_artifacts=False)
@@ -79,25 +73,53 @@ def answer_question(
                     "score": None,
                 })
                 added += 1
+    return retrieved
 
-    # 3. Build context (capped so a generous slider selection can't silently
-    # blow past the model's context window), call LLM
+
+def build_context(retrieved: list[dict]) -> tuple[str, int]:
+    """The LLM context from the ``retrieved`` chunks, numbered from 1, and how many of them fit.
+
+    Capped at ``MAX_CONTEXT_CHARS``: the chunks past the cap are left out, and the
+    context says so.
+    """
     context = ""
     for i, c in enumerate(retrieved):
         piece = f"--- Chunk {i + 1} ({c['source_type']}) ---\n{c['text']}\n\n"
         if len(context) + len(piece) > MAX_CONTEXT_CHARS:
             context += "[... remaining retrieved chunks omitted to stay within the context limit ...]\n"
-            break
+            return context, i
         context += piece
+    return context, len(retrieved)
 
-    answer = llm_client.chat(
-        system_prompt=(
-            "You are a helpful assistant. Answer the question based on the provided context. "
-            "Explicitly cite the chunk number (e.g. [Chunk 1]) for every piece of information you use. "
-            "Reply with the final answer only: do not describe your reasoning, your analysis of the "
-            "chunks or the steps you followed."
-        ),
-        user_content=f"Context:\n{context}\n\nQuestion: {prompt}",
+
+ANSWER_SYSTEM_PROMPT = (
+    "You are a helpful assistant. Answer the question based on the provided context. "
+    "Explicitly cite the chunk number (e.g. [Chunk 1]) for every piece of information you use. "
+    "Reply with the final answer only: do not describe your reasoning, your analysis of the "
+    "chunks or the steps you followed."
+)
+
+
+def _answer_request(prompt: str, retrieved: list[dict]) -> str:
+    """The user turn: the capped context, so a generous retrieval can't silently blow past the
+    model's window, then the question."""
+    context, _ = build_context(retrieved)
+    return f"Context:\n{context}\n\nQuestion: {prompt}"
+
+
+def generate_answer(llm_client, prompt: str, retrieved: list[dict]) -> str:
+    """Ask ``llm_client`` to answer ``prompt`` from the ``retrieved`` chunks, citing them by number.
+
+    ``llm_client`` exposes ``chat(system_prompt, user_content)`` (see :mod:`cogmaps.rag.llm_clients`).
+    """
+    return llm_client.chat(system_prompt=ANSWER_SYSTEM_PROMPT, user_content=_answer_request(prompt, retrieved))
+
+
+def stream_answer(llm_client, prompt: str, retrieved: list[dict], record=None) -> Iterator[str]:
+    """:func:`generate_answer`, in pieces as the model writes it (``llm_client.chat_stream``).
+
+    ``record`` receives the request's impacts once it ends.
+    """
+    return llm_client.chat_stream(
+        system_prompt=ANSWER_SYSTEM_PROMPT, user_content=_answer_request(prompt, retrieved), record=record,
     )
-
-    return AnswerResult(answer=answer, retrieved=retrieved)

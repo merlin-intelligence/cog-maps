@@ -6,23 +6,19 @@ from litellm.types.utils import Choices, Message, ModelResponse
 
 from cogmaps import config
 from cogmaps.rag.llm_clients import MistralClient, OllamaClient, ScalewayClient, build_llm_client
-from cogmaps.ui.components import SidebarState
+from cogmaps.services.settings import LLMSettings
+from tests.unit.llm_streams import stream_chunks
 
 
-def _state(**overrides) -> SidebarState:
+def _settings(**overrides) -> LLMSettings:
     base = {
-        "qdrant_host": "localhost",
-        "qdrant_port": 6333,
-        "is_connected": True,
-        "selected_device": "cpu",
-        "llm_provider": "scaleway",
-        "llm_model": "llama-3.3-70b-instruct",
+        "provider": "scaleway",
+        "model": "llama-3.3-70b-instruct",
         "scaleway_api_key": "key",
         "ollama_host": "http://localhost:11434",
-        "llm_ready": True,
     }
     base.update(overrides)
-    return SidebarState(**base)
+    return LLMSettings(**base)
 
 
 # ── config.llm_provider ──
@@ -121,14 +117,14 @@ def test_ollama_client_strips_trailing_slash_from_host():
 # ── build_llm_client factory ──
 
 def test_build_llm_client_selects_ollama():
-    client = build_llm_client(_state(llm_provider="ollama", llm_model="qwen2.5:7b"))
+    client = build_llm_client(_settings(provider="ollama", model="qwen2.5:7b"))
     assert isinstance(client, OllamaClient)
     assert client.model == "qwen2.5:7b"
 
 
 def test_build_llm_client_defaults_to_scaleway():
-    client = build_llm_client(_state(llm_provider="scaleway", llm_model="llama-3.3-70b-instruct",
-                                      scaleway_api_key="secret-key"))
+    client = build_llm_client(_settings(provider="scaleway", model="llama-3.3-70b-instruct",
+                                         scaleway_api_key="secret-key"))
     assert isinstance(client, ScalewayClient)
     assert client.model == "llama-3.3-70b-instruct"
     assert client.api_key == "secret-key"
@@ -194,8 +190,8 @@ def test_ollama_client_strips_inline_think_block(monkeypatch):
 # ── MistralClient & provider routing ──
 
 def test_build_llm_client_selects_mistral():
-    client = build_llm_client(_state(llm_provider="mistral", llm_model="mistral-large-4",
-                                     mistral_api_key="mistral-secret"))
+    client = build_llm_client(_settings(provider="mistral", model="mistral-large-4",
+                                        mistral_api_key="mistral-secret"))
     assert isinstance(client, MistralClient)
     assert client.model == "mistral-large-4"
     assert client.litellm_model == "mistral/mistral-large-4"
@@ -250,3 +246,71 @@ def test_normalize_api_base():
     assert normalize_api_base("https://x/v1") == "https://x/v1"
     assert normalize_api_base("") is None
     assert normalize_api_base(None) is None
+
+
+# ── Streamed answers ──
+
+def _streamed(monkeypatch, chunks) -> list[dict]:
+    sent: list[dict] = []
+
+    def fake_completion(**kwargs):
+        sent.append(kwargs)
+        return iter(chunks)
+
+    monkeypatch.setattr("litellm.completion", fake_completion)
+    return sent
+
+
+def test_scaleway_client_streams_the_answer_and_its_impacts(monkeypatch):
+    sent = _streamed(monkeypatch, stream_chunks("The answer ", "[Chunk 1]."))
+    recorded = []
+    pieces = list(ScalewayClient(model="glm-5.3", api_key="key").chat_stream("sys", "q", record=recorded.append))
+    assert "".join(pieces) == "The answer [Chunk 1]."
+    assert sent[0]["model"] == "scaleway/glm-5.3" and sent[0]["stream"] is True
+    assert sent[0]["stream_options"] == {"include_usage": True}
+    assert [(c.model, c.input_tokens) for c in recorded] == [("scaleway/glm-5.3", 900)]
+
+
+def test_ollama_streams_without_asking_for_the_usage(monkeypatch):
+    sent = _streamed(monkeypatch, stream_chunks("<think>hmm", "</think>\n\nThe ", "answer.", model="ollama_chat/qwen3:8b"))
+    client = OllamaClient(model="qwen3:8b", host="http://localhost:11434")
+    assert "".join(client.chat_stream("sys", "q")) == "The answer."
+    assert "stream_options" not in sent[0] and sent[0]["api_base"] == "http://localhost:11434"
+
+
+@pytest.mark.parametrize("pieces, shown", [
+    (["<think>a", "b</think>", " The answer."], "The answer."),
+    (["<", "thi", "nk>x</th", "ink>\n", "Answer"], "Answer"),
+    (["  <think>one</think><think>two</think>", "Answer <think> kept"], "Answer <think> kept"),
+    (["<b>Bold</b> answer"], "<b>Bold</b> answer"),
+    (["<", "th"], "<th"),  # never became a tag
+    (["<think>cut off mid-thought"], ""),
+])
+def test_reasoning_blocks_are_dropped_however_the_answer_is_split(pieces, shown):
+    from cogmaps.rag.llm_clients import _ReasoningFilter
+
+    reasoning = _ReasoningFilter()
+    assert "".join(reasoning.feed(p) for p in pieces) + reasoning.flush() == shown
+
+
+def test_streamed_reasoning_that_ate_the_budget_is_explained(monkeypatch):
+    _streamed(monkeypatch, stream_chunks(reasoning="Step 1...", finish_reason="length"))
+    with pytest.raises(RuntimeError, match="token budget"):
+        list(ScalewayClient(model="glm-5.3", api_key="key").chat_stream("sys", "q"))
+
+
+def test_an_empty_streamed_answer_is_an_error(monkeypatch):
+    _streamed(monkeypatch, stream_chunks("  "))
+    with pytest.raises(RuntimeError, match="empty answer"):
+        list(ScalewayClient(model="glm-5.3", api_key="key").chat_stream("sys", "q"))
+
+
+def test_streamed_request_errors_are_readable(monkeypatch):
+    import litellm
+
+    def refused(**kwargs):
+        raise litellm.AuthenticationError("bad key", "scaleway", "glm-5.3")
+
+    monkeypatch.setattr("litellm.completion", refused)
+    with pytest.raises(RuntimeError, match="Scaleway API 401"):
+        list(ScalewayClient(model="glm-5.3", api_key="key").chat_stream("sys", "q"))

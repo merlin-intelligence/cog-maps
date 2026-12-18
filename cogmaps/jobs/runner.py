@@ -10,7 +10,7 @@ import traceback
 from cogmaps.jobs.store import JobStore
 from cogmaps.pipelines.ingest import Ingester
 from cogmaps.qdrant.store import QdrantStore
-from cogmaps.ui.components import get_embedder
+from cogmaps.services.resources import get_embedder
 
 # Remote sources (Google Drive / SharePoint) are downloaded under this root
 # before ingestion. Once a job over it succeeds, the downloaded copy is
@@ -62,8 +62,8 @@ class JobRunner:
 
         self.store.set_status(job_id, "running")
 
-        # Reuse the same process-wide embedder the Chat/Graph Explorer pages use
-        # (Streamlit cache_resource) instead of loading a second copy of the model
+        # Reuse the same process-wide embedder the Ask and Explore graphs pages use
+        # (see cogmaps.services.resources) instead of loading a second copy of the model
         # for this job — avoids doubling GPU memory usage when ingestion and chat
         # run concurrently. EmbeddingModel serializes concurrent calls internally.
         ingester = Ingester(
@@ -92,6 +92,11 @@ class JobRunner:
             self.store.set_status(job_id, "failed")
             self.store.append_log(job_id, f"Fatal: {e}\n{traceback.format_exc()}")
         finally:
+            # New chunks (even from a failed job's processed files): the pages reading
+            # this process's cached listings must see them.
+            from cogmaps.services.backend import clear_collection_caches
+
+            clear_collection_caches()
             dirs_file = job["directories_file"]
             if succeeded:
                 # Only on success — a failed job keeps its downloaded source

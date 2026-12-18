@@ -1,13 +1,22 @@
 """Single source of truth for constants and env-based secrets.
 
 All other modules read from here instead of redefining their own constants.
-Secrets (SCALEWAY_API_KEY, ...) are read from environment variables only — never hard-coded.
+Secrets (SCALEWAY_API_KEY, ...) are read from the environment (and ``.env``) through
+:func:`secret` — never hard-coded. A legacy ``.streamlit/secrets.toml`` is still read
+as a fallback while deployments move their secrets to ``.env``.
 """
 from __future__ import annotations
 
+import functools
 import logging
 import os
 from pathlib import Path
+from typing import Any
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10: no stdlib TOML reader
+    tomllib = None
 
 try:
     from dotenv import load_dotenv
@@ -35,7 +44,6 @@ ENABLE_OCR = os.getenv("ENABLE_OCR", "false").lower() == "true"
 
 # ── Graph exploration ──
 MAX_CHUNKS = 100
-MAX_CHUNKS_FOR_CONTEXT = 30
 # eigenmind Supported Diversity: number of chunks picked, and the MILP time
 # limit in seconds. explore() runs on every Chat question, so the limit is kept
 # well below eigenmind's 10 s default; on timeout the solver still returns its
@@ -102,8 +110,8 @@ DOMAIN_PROFILES_DIR = os.path.join("user_data", "ontology", "domain_profiles")
 DEFAULT_OXIGRAPH_URL = "http://localhost:7878"
 
 # ── Visualization ──
-# Matches the app's own light/cream theme (cogmaps/ui/styles.py's :root
-# palette) instead of pyvis's black-background default, so the graph tabs
+# Matches the app's own light/cream theme (frontend/src/index.css) instead of
+# pyvis's black-background default, so the graph tabs
 # don't look like a foreign embed inside an otherwise light UI.
 GRAPH_BG_COLOR = "#faf6f0"
 GRAPH_TEXT_COLOR = "#2a1f18"
@@ -120,8 +128,8 @@ DOCUMENT_COLORS = [
     "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
     "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
 ]
-# Drawn from the app's brand palette (cogmaps/ui/styles.py), matching the
-# spectral_attention/semantic_bridge/supported_diversity badge hues.
+# Drawn from the app's brand palette: the
+# spectral_attention/semantic_bridge/supported_diversity hues.
 METHOD_COLORS = {
     "spectral_attention":  "#9a6010",
     "semantic_bridge":     "#2e6b3a",
@@ -156,6 +164,56 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+# Where the former Streamlit app read its secrets: the user-level file, overridden
+# by the project-level one. Read as plain TOML, for deployments not yet on ``.env``.
+_LEGACY_SECRETS_PATHS = (
+    Path.home() / ".streamlit" / "secrets.toml",
+    Path(".streamlit") / "secrets.toml",
+)
+
+
+@functools.cache
+def _legacy_secrets() -> dict[str, Any]:
+    """Values from a legacy ``.streamlit/secrets.toml``, if any (deprecated)."""
+    merged: dict[str, Any] = {}
+    for path in _LEGACY_SECRETS_PATHS:
+        if not path.is_file():
+            continue
+        if tomllib is None:
+            logging.getLogger(__name__).warning(
+                "Ignoring %s: reading it needs Python 3.11+. Move its values to .env.", path
+            )
+            continue
+        try:
+            with open(path, "rb") as f:
+                merged.update(tomllib.load(f))
+        except (OSError, tomllib.TOMLDecodeError) as e:
+            logging.getLogger(__name__).warning("Could not read %s: %s", path, e)
+            continue
+        logging.getLogger(__name__).warning(
+            "Reading secrets from %s, which is deprecated: move them to .env "
+            "(environment variables take precedence).", path
+        )
+    return merged
+
+
+def secret(name: str) -> str:
+    """A secret from the environment, else from a legacy secrets.toml, else ``""``."""
+    value = os.getenv(name, "").strip()
+    if value:
+        return value
+    legacy = _legacy_secrets().get(name)
+    if isinstance(legacy, (str, int, float)) and not isinstance(legacy, bool):
+        return str(legacy).strip()
+    return ""
+
+
+def legacy_secret_table(name: str) -> dict[str, Any]:
+    """A TOML table (e.g. ``[USERS]``) from a legacy secrets.toml, or ``{}``."""
+    table = _legacy_secrets().get(name)
+    return dict(table) if isinstance(table, dict) else {}
+
+
 def qdrant_host() -> str:
     return os.getenv("QDRANT_HOST", "").strip() or "localhost"
 
@@ -179,12 +237,19 @@ def max_analysis_documents() -> int:
 
     Reconstructing full text + embedding for every document in a collection —
     needed for wordcloud/clustering/similarity — can exhaust memory on the
-    shared Streamlit process for a very large corpus. Above this cap, a
+    shared server process for a very large corpus. Above this cap, a
     deterministic random sample is analyzed instead (see
     ``QdrantStore.all_documents``). Override via the ``MAX_ANALYSIS_DOCUMENTS``
     env var.
     """
     return _int_env("MAX_ANALYSIS_DOCUMENTS", 3000)
+
+
+def max_upload_mb() -> int:
+    """Cap on one upload to /enrich corpus/, all files together, in MB
+    (``MAX_UPLOAD_MB``, default 500). Larger corpora: upload in several goes, or
+    (admins) ingest a server folder."""
+    return max(_int_env("MAX_UPLOAD_MB", 500), 1)
 
 
 def chat_max_tokens() -> int:
@@ -200,29 +265,13 @@ def chat_max_tokens() -> int:
 
 
 def scaleway_api_key() -> str:
-    """Scaleway Generative APIs key from env or st.secrets (or empty string if not set)."""
-    key = os.getenv("SCALEWAY_API_KEY", "").strip()
-    if not key:
-        try:
-            import streamlit as st
-            if "SCALEWAY_API_KEY" in st.secrets:
-                return str(st.secrets["SCALEWAY_API_KEY"]).strip()
-        except Exception:
-            pass
-    return key
+    """Scaleway Generative APIs key (or empty string if not set)."""
+    return secret("SCALEWAY_API_KEY")
 
 
 def mistral_api_key() -> str:
-    """Mistral AI API key from env or st.secrets (or empty string if not set)."""
-    key = os.getenv("MISTRAL_API_KEY", "").strip()
-    if not key:
-        try:
-            import streamlit as st
-            if "MISTRAL_API_KEY" in st.secrets:
-                return str(st.secrets["MISTRAL_API_KEY"]).strip()
-        except Exception:
-            pass
-    return key
+    """Mistral AI API key (or empty string if not set)."""
+    return secret("MISTRAL_API_KEY")
 
 
 def mistral_api_base() -> str | None:
@@ -311,7 +360,7 @@ def domain_profiles_dir() -> str:
 
 
 def llm_provider() -> str:
-    """Active LLM backend for the Chat page: 'ollama' (local) or 'scaleway' (cloud).
+    """Active LLM backend for the Ask page: 'ollama' (local) or 'scaleway' (cloud).
 
     Defaults to 'scaleway' so the original cloud behaviour is preserved when unset.
     """
@@ -333,18 +382,8 @@ def ollama_models() -> list[str]:
 
 
 def sharepoint_credentials() -> tuple[str, str]:
-    """SharePoint OAuth credentials from st.secrets if available, else env."""
-    client_id = os.getenv("SHAREPOINT_CLIENT_ID", "").strip()
-    client_secret = os.getenv("SHAREPOINT_CLIENT_SECRET", "").strip()
-    try:
-        import streamlit as st
-        if "SHAREPOINT_CLIENT_ID" in st.secrets:
-            client_id = st.secrets["SHAREPOINT_CLIENT_ID"]
-        if "SHAREPOINT_CLIENT_SECRET" in st.secrets:
-            client_secret = st.secrets["SHAREPOINT_CLIENT_SECRET"]
-    except Exception:
-        pass
-    return client_id, client_secret
+    """SharePoint OAuth ``(client_id, client_secret)`` (empty strings if not set)."""
+    return secret("SHAREPOINT_CLIENT_ID"), secret("SHAREPOINT_CLIENT_SECRET")
 
 
 def ocr_available() -> bool:
@@ -381,3 +420,37 @@ def get_ocr_languages() -> str:
         return "+".join(sorted(langs)) if langs else "eng"
     except Exception:
         return "eng"
+
+
+# ── Web app (cogmaps.api) ──
+
+FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
+
+
+def _bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in ("1", "true", "yes", "on")
+
+
+def dev_mode() -> bool:
+    """``COGMAPS_DEV=1``: local development conveniences.
+
+    Allows open access when no account is configured (otherwise the app refuses
+    to serve anyone) and plain-HTTP session cookies. Never set it in production.
+    """
+    return _bool_env("COGMAPS_DEV", False)
+
+
+def cookie_secure() -> bool:
+    """Whether the session cookie is HTTPS-only (``COGMAPS_COOKIE_SECURE``; default: not in dev mode)."""
+    return _bool_env("COGMAPS_COOKIE_SECURE", not dev_mode())
+
+
+def web_host() -> str:
+    return os.getenv("COGMAPS_HOST", "").strip() or "127.0.0.1"
+
+
+def web_port() -> int:
+    return _int_env("COGMAPS_PORT", 8000)

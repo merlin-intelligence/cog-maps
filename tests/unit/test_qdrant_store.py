@@ -170,3 +170,30 @@ def test_date_range_filter_covers_exactly_one_calendar_day():
     # qdrant_client parses the ISO strings we build into real datetimes.
     assert cond.range.gte == datetime.datetime(2024, 6, 15, 0, 0)
     assert cond.range.lt == datetime.datetime(2024, 6, 16, 0, 0)
+
+
+def test_document_inventory_counts_chunks_per_document_and_day_across_pages():
+    points = [
+        _FakePoint({"filename": "a.pdf", "ingestion_date": "2026-10-08T09:15:00"}),
+        _FakePoint({"filename": "a.pdf", "ingestion_date": "2026-10-08T09:15:01"}),
+        _FakePoint({"filename": "a.pdf", "ingestion_date": "2026-12-01T10:00:00"}),
+        _FakePoint({"filename": "b.md", "ingestion_date": "2026-12-01T10:00:00"}),
+        _FakePoint({"filename": "old.txt"}),
+    ]
+    inventory = _store_with(points).document_inventory("col", scroll_limit=2)
+    assert inventory == {
+        "a.pdf": {"2026-10-08": 2, "2026-12-01": 1},
+        "b.md": {"2026-12-01": 1},
+        "old.txt": {"": 1},
+    }
+
+
+def test_delete_document_filters_on_the_filename_only():
+    store = _store_with([])
+    seen = []
+    store.delete_by_filter = lambda collection, flt: seen.append((collection, flt))
+    store.delete_document("col", "a.pdf")
+    [(collection, flt)] = seen
+    assert collection == "col"
+    assert len(flt.must) == 1
+    assert flt.must[0].key == "filename" and flt.must[0].match.value == "a.pdf"

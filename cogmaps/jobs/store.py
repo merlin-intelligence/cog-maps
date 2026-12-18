@@ -6,6 +6,8 @@ import threading
 from contextlib import contextmanager
 from datetime import datetime
 
+from cogmaps.jobs.owner import current_owner, fail_orphaned_jobs
+
 _SCHEMA = """
 PRAGMA journal_mode=WAL;
 
@@ -19,7 +21,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at       TEXT NOT NULL,
     updated_at       TEXT NOT NULL,
     progress_current INTEGER NOT NULL DEFAULT 0,
-    progress_total   INTEGER NOT NULL DEFAULT 0
+    progress_total   INTEGER NOT NULL DEFAULT 0,
+    owner            TEXT
 );
 
 CREATE TABLE IF NOT EXISTS job_logs (
@@ -41,12 +44,23 @@ class JobStore:
     def _init(self) -> None:
         with self._conn() as conn:
             conn.executescript(_SCHEMA)
-            # On startup, any job that was 'running' or 'pending' was interrupted
-            # by a server restart — mark them failed so they don't hang forever.
-            conn.execute(
-                "UPDATE jobs SET status='failed', updated_at=? WHERE status IN ('running', 'pending')",
-                (datetime.now().isoformat(),),
-            )
+            # Databases created before owners were recorded lack the column.
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
+            if "owner" not in columns:
+                conn.execute("ALTER TABLE jobs ADD COLUMN owner TEXT")
+            self._fail_orphans(conn)
+
+    def _fail_orphans(self, conn) -> None:
+        """Mark failed the pending or running jobs whose process stopped (a restart or a
+        crash), so they don't hang forever; jobs another live process runs (two servers
+        sharing this database) are left alone. See :mod:`cogmaps.jobs.owner`."""
+        fail_orphaned_jobs(conn, "jobs", "job_logs", datetime.now().isoformat())
+
+    def _checked(self) -> None:
+        """Fail the orphans before reading a job's status: its process may have stopped
+        since this store opened."""
+        with self._lock, self._conn() as conn:
+            self._fail_orphans(conn)
 
     @contextmanager
     def _conn(self):
@@ -70,9 +84,10 @@ class JobStore:
         with self._lock, self._conn() as conn:
             conn.execute(
                 """INSERT INTO jobs
-                   (id, status, collection, directories_file, device, history_file, created_at, updated_at)
-                   VALUES (?, 'pending', ?, ?, ?, ?, ?, ?)""",
-                (job_id, collection, directories_file, device, history_file, now, now),
+                   (id, status, collection, directories_file, device, history_file, created_at, updated_at,
+                    owner)
+                   VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?)""",
+                (job_id, collection, directories_file, device, history_file, now, now, current_owner()),
             )
 
     def set_status(self, job_id: str, status: str) -> None:
@@ -97,6 +112,7 @@ class JobStore:
             )
 
     def get_job(self, job_id: str) -> dict | None:
+        self._checked()
         with self._conn() as conn:
             row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
             return dict(row) if row else None
@@ -110,7 +126,18 @@ class JobStore:
             ).fetchall()
             return [(r["rowid"], r["message"]) for r in rows]
 
+    def has_active_job(self, collection: str) -> bool:
+        """Whether an ingestion into ``collection`` is pending or running."""
+        self._checked()
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM jobs WHERE collection=? AND status IN ('pending', 'running') LIMIT 1",
+                (collection,),
+            ).fetchone()
+            return row is not None
+
     def latest_job_for(self, collection: str) -> dict | None:
+        self._checked()
         with self._conn() as conn:
             row = conn.execute(
                 "SELECT * FROM jobs WHERE collection=? ORDER BY created_at DESC LIMIT 1",

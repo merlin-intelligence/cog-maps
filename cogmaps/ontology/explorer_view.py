@@ -1,11 +1,11 @@
 """Interactive ontology explorer: an exported OLAF Turtle ontology as a self-contained HTML page.
 
-Unlike :func:`cogmaps.ontology.graph.build_pyvis_html` (a bare graph), this page
+Beyond the graph itself, this page
 adds entity/relation search, node and edge filters, clusters by root class, a
 1-/2-hop neighborhood focus, side lists of triples/properties/entities and an
 inspector panel. It is domain-agnostic: cluster colors come from a generic
 palette, datatype values are shown as-is. Colors follow the app's light theme
-(:mod:`cogmaps.ui.styles`) so it reads as part of the Ontology Explorer page.
+(``frontend/src/index.css``) so it reads as part of the Explore ontology page.
 
 Node classification, inferred triples and provenance are shared with
 :mod:`cogmaps.ontology.graph`, so both views draw the same entities.
@@ -926,7 +926,7 @@ $('btnReset').onclick = () => {
 };
 
 // ── collapsible side panels ──
-// Remembered across Streamlit reruns, which rebuild this iframe; storage may be unavailable.
+// Remembered across reloads of this iframe; storage may be unavailable.
 const PANEL_ARROWS = { toggleLeft: ['◀', '▶'], toggleRight: ['▶', '◀'] };
 function setPanelOpen(btn, open) {
   $(btn.dataset.panel).classList.toggle('collapsed', !open);

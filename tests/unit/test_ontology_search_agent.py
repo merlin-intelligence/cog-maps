@@ -213,7 +213,7 @@ def test_ask_retries_a_rate_limit_and_logs_from_the_calling_thread(monkeypatch):
 
     assert turn.answer == "answer"
     assert sleeps == [15]
-    # On the page, log is Streamlit's status.write: it must not run in a worker thread.
+    # log need not be thread-safe: it must not run in a worker thread.
     assert logs == [("Rate limited by the LLM provider — retrying in 15s (1/2).", threading.current_thread())]
 
 

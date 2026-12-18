@@ -5,7 +5,11 @@ Mirrors tests/unit/test_job_store.py for cogmaps.jobs.store.JobStore.
 """
 from __future__ import annotations
 
+import sqlite3
+
+from cogmaps.jobs.owner import INTERRUPTED_MESSAGE
 from cogmaps.ontology.store import OntologyJobStore
+from tests.unit.processes import DEAD_OWNER, live_process
 
 
 def _store(tmp_path) -> OntologyJobStore:
@@ -97,8 +101,15 @@ def test_latest_job_for_unknown_collection_is_none(tmp_path):
     assert store.latest_job_for("nonexistent") is None
 
 
+def _set_owner(db_path, job_id: str, owner: str | None) -> None:
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE ontology_jobs SET owner=? WHERE id=?", (owner, job_id))
+    conn.commit()
+    conn.close()
+
+
 def test_startup_marks_interrupted_jobs_failed(tmp_path):
-    """A job left 'running' or 'pending' when the process died must be marked
+    """A job left 'running' or 'pending' when its process died must be marked
     'failed' the next time an OntologyJobStore opens that DB — otherwise it
     would hang as 'running' forever with no worker ever processing it."""
     db_path = tmp_path / "ontology_jobs.db"
@@ -108,12 +119,30 @@ def test_startup_marks_interrupted_jobs_failed(tmp_path):
     _create(store1, "was-pending")
     _create(store1, "was-done")
     store1.set_status("was-done", "done")
+    _set_owner(db_path, "was-running", DEAD_OWNER)
+    _set_owner(db_path, "was-done", DEAD_OWNER)
+    _set_owner(db_path, "was-pending", None)
 
     # Simulate a process restart: open a fresh OntologyJobStore against the same DB file.
     store2 = OntologyJobStore(str(db_path))
     assert store2.get_job("was-running")["status"] == "failed"
     assert store2.get_job("was-pending")["status"] == "failed"
     assert store2.get_job("was-done")["status"] == "done"  # untouched
+    assert store2.get_logs("was-running")[-1][1] == INTERRUPTED_MESSAGE
+
+
+def test_jobs_of_another_live_process_are_left_running(tmp_path):
+    db_path = tmp_path / "ontology_jobs.db"
+    store = OntologyJobStore(str(db_path))
+    _create(store, "theirs")
+    store.set_status("theirs", "running")
+    with live_process() as owner:
+        _set_owner(db_path, "theirs", owner)
+        reopened = OntologyJobStore(str(db_path))
+        assert reopened.get_job("theirs")["status"] == "running"
+        assert reopened.has_active_job("col", "main")
+        assert reopened.latest_job_for("col")["status"] == "running"
+    assert reopened.latest_job_for("col")["status"] == "failed"
 
 
 def test_use_domain_discovery_defaults_to_false(tmp_path):
@@ -134,8 +163,6 @@ def test_use_domain_discovery_round_trips(tmp_path):
 
 
 def test_existing_db_without_discovery_column_is_migrated(tmp_path):
-    import sqlite3
-
     db = tmp_path / "ontology_jobs.db"
     conn = sqlite3.connect(db)
     conn.execute(
@@ -232,3 +259,15 @@ def test_delete_jobs_for_forgets_the_ontology_jobs_only(tmp_path):
     assert store.ontology_ids_for("col") == ["main"]
     assert store.delete_jobs_for("col") == 1
     assert store.ontology_ids_for("col") == [] and store.get_job("j2") is not None
+
+
+def test_has_active_job_by_collection_and_ontology(tmp_path):
+    store = _store(tmp_path)
+    assert not store.has_active_job("col")
+    _create(store, "j1")
+    assert store.has_active_job("col")
+    assert store.has_active_job("col", "main")
+    assert not store.has_active_job("col", "other")
+    assert not store.has_active_job("other")
+    store.set_status("j1", "failed")
+    assert not store.has_active_job("col")

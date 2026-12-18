@@ -220,7 +220,7 @@ class QdrantStore:
         If the collection holds more than ``max_documents`` distinct files, only
         a deterministic random sample of that size is loaded (full text +
         vectors for every chunk of every document) — doing this for a very large
-        corpus can exhaust memory on the shared Streamlit process. Compare
+        corpus can exhaust memory on the shared server process. Compare
         ``len(documents)`` to ``total_document_count`` to tell a sample apart
         from the full collection. Pass ``max_documents=None`` to always load
         everything.
@@ -270,24 +270,27 @@ class QdrantStore:
             out[fname] = {"text": text, "vector": mean_vec}
         return out, total
 
-    def documents_for_date(self, collection: str, date: datetime.date) -> dict[str, int]:
-        """``{filename: chunk_count}`` for documents ingested on the given date."""
-        docs: dict[str, int] = {}
-        flt = date_range_filter(date)
+    def document_inventory(self, collection: str, scroll_limit: int = 1000) -> dict[str, dict[str, int]]:
+        """``{filename: {YYYY-MM-DD: chunk_count}}``: every document, with the days its chunks were added.
+
+        A document added again on another day has chunks under each day. Chunks without an
+        ingestion date are counted under ``""``.
+        """
+        docs: dict[str, dict[str, int]] = {}
         offset = None
         while True:
-            res, next_offset = self._client.scroll(
+            points, offset = self._client.scroll(
                 collection_name=collection,
-                scroll_filter=flt,
-                limit=100,
-                with_payload=True,
-                with_vectors=False,
+                limit=scroll_limit,
                 offset=offset,
+                with_payload=["filename", "ingestion_date"],
+                with_vectors=False,
             )
-            for p in res:
-                fname = p.payload.get("filename", "unknown")
-                docs[fname] = docs.get(fname, 0) + 1
-            offset = next_offset
+            for p in points:
+                payload = p.payload or {}
+                day = str(payload.get("ingestion_date") or "")[:10]
+                days = docs.setdefault(payload.get("filename", "unknown"), {})
+                days[day] = days.get(day, 0) + 1
             if offset is None:
                 break
         return docs
@@ -303,6 +306,12 @@ class QdrantStore:
 
     def delete_for_date(self, collection: str, date: datetime.date) -> None:
         self.delete_by_filter(collection, date_range_filter(date))
+
+    def delete_document(self, collection: str, filename: str) -> None:
+        """Delete every chunk of ``filename``, whatever day it was added."""
+        self.delete_by_filter(collection, models.Filter(must=[
+            models.FieldCondition(key="filename", match=models.MatchValue(value=filename)),
+        ]))
 
     def delete_document_on_date(self, collection: str, filename: str, date: datetime.date) -> None:
         next_day = date + datetime.timedelta(days=1)

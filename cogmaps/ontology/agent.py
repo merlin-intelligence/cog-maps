@@ -40,7 +40,7 @@ MAX_ITERATIONS = 150
 # of OLAF's). Checking, inferring and deleting entities belong to the reasoning
 # agent (cogmaps.ontology.reasoning_agent), run after the build — Pellet is slow,
 # and its report would only distract the extraction — and the chunk collection
-# is fixed by the job's config.toml. Seeds are loaded from the Ontology Explorer
+# is fixed by the job's config.toml. Seeds are loaded from the Manage
 # page and selected per job, so seed_load and seed_select are left out.
 BUILD_TOOLS = frozenset({
     "ontology_list",

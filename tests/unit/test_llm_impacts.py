@@ -17,9 +17,13 @@ from cogmaps.core.llm_impacts import (
     completion_with_retry,
     estimate_impacts,
     record_llm_impacts,
+    stream_completion_with_retry,
     tracked_completion,
 )
 from cogmaps.ontology.store import OntologyJobStore
+from tests.unit.llm_streams import stream_chunks
+
+_MESSAGES = [{"role": "user", "content": "What is humility?"}]
 
 
 def _response(prompt_tokens: int = 1000, completion_tokens: int = 200):
@@ -228,3 +232,74 @@ def test_records_stored_without_cached_tokens_still_load():
     data = estimate_impacts("scaleway/qwen3.8-27b", _response(), latency_s=1.0).to_dict()
     del data["cached_tokens"]
     assert LLMCallImpact.from_dict(data).cached_tokens == 0
+
+
+# ── Streamed answers ──
+
+def _chunks() -> list:
+    return stream_chunks("Humility is ", "knowing what ", "you don't know.")
+
+
+def _stream(**kwargs):
+    return stream_completion_with_retry(model="scaleway/glm-5.3", messages=_MESSAGES, **kwargs)
+
+
+def test_a_stream_reports_its_impacts_once_it_ends(monkeypatch, sleeps):
+    chunks = _chunks()
+    sent = _scripted(monkeypatch, [iter(chunks)])
+    recorded: list[LLMCallImpact] = []
+    stream = _stream(record=recorded.append)
+    assert next(stream) is chunks[0] and recorded == []
+    assert list(stream) == chunks[1:]
+    assert sent[0]["stream"] is True and sent[0]["max_retries"] == 0
+    [call] = recorded
+    assert call.model == "scaleway/glm-5.3"
+    assert (call.input_tokens, call.output_tokens) == (chunks[-1].usage.prompt_tokens, chunks[-1].usage.completion_tokens)
+    assert call.energy_kwh and call.gwp_kgco2eq
+
+
+def test_a_stream_goes_to_the_sink_active_when_it_was_asked_for(monkeypatch, sleeps):
+    _scripted(monkeypatch, [iter(_chunks())])
+    recorded: list[LLMCallImpact] = []
+    with record_llm_impacts(recorded.append):
+        stream = _stream()
+    list(stream)  # read elsewhere, as a web server's worker threads do
+    assert len(recorded) == 1
+
+
+def test_a_stream_is_retried_until_its_first_chunk(monkeypatch, sleeps):
+    chunks = _chunks()
+
+    def failing_at_once():
+        raise litellm.APIConnectionError("reset", "scaleway", "m")
+        yield  # a generator, which fails when first read
+
+    sent = _scripted(monkeypatch, [_rate_limit("2"), failing_at_once(), iter(chunks)])
+    assert list(_stream()) == chunks
+    assert len(sent) == 3 and sleeps == [2, 10]
+
+
+def test_a_stream_is_not_retried_once_text_was_sent(monkeypatch, sleeps):
+    chunks = _chunks()
+
+    def dropping():
+        yield chunks[0]
+        raise litellm.APIConnectionError("reset", "scaleway", "m")
+
+    sent = _scripted(monkeypatch, [dropping()])
+    recorded: list[LLMCallImpact] = []
+    stream = _stream(record=recorded.append)
+    assert next(stream) is chunks[0]
+    with pytest.raises(litellm.APIConnectionError):
+        next(stream)
+    assert len(sent) == 1 and sleeps == []
+    assert len(recorded) == 1  # the tokens written so far count
+
+
+def test_a_stream_its_reader_leaves_still_reports_its_impacts(monkeypatch, sleeps):
+    _scripted(monkeypatch, [iter(_chunks())])
+    recorded: list[LLMCallImpact] = []
+    stream = _stream(record=recorded.append)
+    next(stream)
+    stream.close()
+    assert len(recorded) == 1

@@ -183,28 +183,28 @@ def test_delete_ontology_raises_on_subprocess_failure(monkeypatch):
         cleanup.delete_ontology("my_collection", "my_collection", "localhost", 6333)
 
 
-def test_list_seed_ids_empty_when_oxigraph_unreachable(monkeypatch):
+def test_seed_ids_empty_when_oxigraph_unreachable(monkeypatch):
     monkeypatch.setattr(cleanup, "is_reachable", lambda url: False)
-    assert cleanup.list_seed_ids() == []
+    assert cleanup.seed_ids_from(cleanup.list_all_graphs()) == []
 
 
-def test_list_seed_ids_filters_and_strips_prefix(monkeypatch):
+def test_seed_ids_filters_and_strips_prefix(monkeypatch):
     monkeypatch.setattr(cleanup, "is_reachable", lambda url: True)
     monkeypatch.setattr(
         cleanup, "list_graphs",
         lambda url: ["urn:olaf:main", "urn:olaf:seed:core", "urn:olaf:seed:legal"],
     )
-    assert cleanup.list_seed_ids() == ["core", "legal"]
+    assert cleanup.seed_ids_from(cleanup.list_all_graphs()) == ["core", "legal"]
 
 
-def test_list_seed_ids_empty_on_query_error(monkeypatch):
+def test_seed_ids_empty_on_query_error(monkeypatch):
     monkeypatch.setattr(cleanup, "is_reachable", lambda url: True)
 
     def _raising_list_graphs(url):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(cleanup, "list_graphs", _raising_list_graphs)
-    assert cleanup.list_seed_ids() == []
+    assert cleanup.seed_ids_from(cleanup.list_all_graphs()) == []
 
 
 def test_delete_seed_runs_olaf_drop_seed(monkeypatch):

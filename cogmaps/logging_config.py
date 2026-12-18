@@ -6,7 +6,7 @@ package ``__init__``). Every module then just does::
     import logging
     logger = logging.getLogger(__name__)
 
-Output goes to *stderr*, which the systemd service captures in ``streamlit.log``
+Output goes to *stderr*, which the systemd service captures in ``cogmaps-web.log``
 via ``StandardError=append:<path>``.
 """
 from __future__ import annotations

@@ -30,7 +30,7 @@ def test_run_query_rejects_update_keywords(keyword, monkeypatch):
 
 
 def test_run_query_allows_select_without_network_error_about_update(monkeypatch):
-    def _fake_post(url, data=None, headers=None, timeout=None):
+    def _fake_post(url, params=None, data=None, headers=None, timeout=None):
         return _FakeResponse(
             status_code=200,
             headers={"Content-Type": "application/sparql-results+json"},
@@ -44,7 +44,7 @@ def test_run_query_allows_select_without_network_error_about_update(monkeypatch)
 
 
 def test_run_query_returns_turtle_for_construct(monkeypatch):
-    def _fake_post(url, data=None, headers=None, timeout=None):
+    def _fake_post(url, params=None, data=None, headers=None, timeout=None):
         return _FakeResponse(
             status_code=200,
             headers={"Content-Type": "text/turtle"},
@@ -58,7 +58,7 @@ def test_run_query_returns_turtle_for_construct(monkeypatch):
 
 
 def test_run_query_raises_on_non_200(monkeypatch):
-    def _fake_post(url, data=None, headers=None, timeout=None):
+    def _fake_post(url, params=None, data=None, headers=None, timeout=None):
         return _FakeResponse(status_code=400, text_data="malformed query")
 
     monkeypatch.setattr(ox.requests, "post", _fake_post)
@@ -69,7 +69,7 @@ def test_run_query_raises_on_non_200(monkeypatch):
 def test_list_graphs_extracts_uris_from_bindings(monkeypatch):
     captured = {}
 
-    def _fake_post(url, data=None, headers=None, timeout=None):
+    def _fake_post(url, params=None, data=None, headers=None, timeout=None):
         captured["query"] = data.decode("utf-8")
         return _FakeResponse(
             status_code=200,
@@ -93,7 +93,7 @@ def test_list_graphs_extracts_uris_from_bindings(monkeypatch):
 
 
 def test_export_graph_ttl_returns_turtle_text(monkeypatch):
-    def _fake_post(url, data=None, headers=None, timeout=None):
+    def _fake_post(url, params=None, data=None, headers=None, timeout=None):
         assert "urn:olaf:main" in data.decode("utf-8")
         return _FakeResponse(status_code=200, headers={"Content-Type": "text/turtle"}, text_data="<a> <b> <c> .")
 

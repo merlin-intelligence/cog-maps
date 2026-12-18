@@ -1,4 +1,4 @@
-"""Read-only SPARQL 1.1 client for Oxigraph, used by the Ontology Explorer page.
+"""Read-only SPARQL 1.1 client for Oxigraph, used by the Explore ontology page.
 
 Talks to Oxigraph's ``/query`` HTTP endpoint directly — no OLAF/MCP subprocess
 involved. Browsing and querying an already-built ontology needs neither the
@@ -49,18 +49,33 @@ def _guard_read_only(query: str) -> None:
         )
 
 
-def run_query(oxigraph_url: str, query: str) -> tuple[str, dict | str]:
+def run_query(
+    oxigraph_url: str, query: str, *, graph: str | None = None,
+) -> tuple[str, dict | str]:
     """Run a read-only SPARQL query against Oxigraph.
 
     Returns ``("table", sparql_json_results)`` for SELECT/ASK, or
     ``("turtle", turtle_text)`` for CONSTRUCT/DESCRIBE — determined from the
     response's actual ``Content-Type`` rather than parsing the query text,
     since Oxigraph itself decides the result form.
+
+    ``graph`` restricts the query to that named graph (SPARQL protocol's
+    ``default-graph-uri`` and ``named-graph-uri``): it is the default graph,
+    the only one ``GRAPH`` sees, and the query's own ``FROM`` clauses are
+    overridden. One graph only: Oxigraph (0.5) keeps the last value of a
+    repeated ``default-graph-uri``/``named-graph-uri`` in the URL and refuses
+    repeated values in a form body.
     """
     _guard_read_only(query)
+    params = None
+    if graph is not None:
+        if not graph:
+            raise ValueError("An empty graph name would leave the query unrestricted.")
+        params = [("default-graph-uri", graph), ("named-graph-uri", graph)]
     try:
         r = requests.post(
             oxigraph_url.rstrip("/") + "/query",
+            params=params,
             data=query.encode("utf-8"),
             headers={
                 "Content-Type": "application/sparql-query",

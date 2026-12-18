@@ -6,7 +6,7 @@ extract human-readable keywords per cluster — embeddings give semantic structu
 TF-IDF gives labels for it.
 
 This module is UI-agnostic — it returns plain dataclasses / DataFrames / numpy arrays,
-leaving the Streamlit page to handle rendering. It mirrors the workflow originally
+leaving the web interface to handle rendering. It mirrors the workflow originally
 prototyped in ``corpus_analysis.ipynb``.
 """
 from __future__ import annotations
@@ -158,9 +158,12 @@ def build_wordcloud(
     height: int = 600,
     max_words: int = 200,
     colormap: str = "OrRd",
+    background_color: str | None = "#faf6f0",
+    mode: str = "RGB",
 ):
     """Generate a ``WordCloud`` object from the concatenated corpus text.
 
+    For a transparent background, pass ``background_color=None`` and ``mode="RGBA"``.
     Returns ``None`` if the ``wordcloud`` library is missing or the corpus is empty.
     """
     if WordCloud is None:
@@ -171,11 +174,14 @@ def build_wordcloud(
     return WordCloud(
         width=width,
         height=height,
-        background_color="#faf6f0",
+        background_color=background_color,
+        mode=mode,
         max_words=max_words,
         stopwords=stopwords,
         colormap=colormap,
         prefer_horizontal=0.9,
+        # The same layout each time the same corpus is drawn.
+        random_state=7,
     ).generate(text)
 
 
