@@ -3,8 +3,8 @@
 Ported from OLAF's reference search agent
 (https://github.com/merlin-intelligence/olaf, ``demos/olaf_searching_agent/agent.py``),
 adapted to:
-  - keep the conversation in a :class:`SearchConversation` the page stores in
-    ``st.session_state``, so follow-up questions work across Streamlit reruns
+  - keep the conversation in a :class:`SearchConversation` the user's session
+    keeps, so follow-up questions work
     even though each question spawns its own OLAF subprocess,
   - call Scaleway through ``litellm``'s native ``scaleway/`` provider the same
     way the building agent does (:mod:`cogmaps.ontology.agent`),
@@ -199,7 +199,7 @@ async def _run_loop(
 ) -> str:
     async def complete(tool_choice: str):
         # Someone is waiting on the page: retry briefly, and from the event loop, so
-        # that ``log`` (Streamlit's status.write there) runs on the script thread.
+        # that ``log`` runs on the caller's thread.
         return await acompletion_with_retry(
             retry=INTERACTIVE_RETRY,
             log=log,

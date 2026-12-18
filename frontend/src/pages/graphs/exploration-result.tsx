@@ -20,7 +20,7 @@ import { EigenvalueChart } from './eigenvalue-chart'
 import { GraphView } from './graph-view'
 import { RankedChunks } from './ranked-chunks'
 
-// The edge colours of the Streamlit page's graphs (cogmaps/config.py).
+// The edge colours of the exported graphs (cogmaps/config.py).
 const KNOWLEDGE_EDGE_COLOR = '#8a6a50'
 const METHODS_EDGE_COLOR = '#a82020'
 

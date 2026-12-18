@@ -1,0 +1,31 @@
+# systemd service for the CogMaps web app (API + web interface), behind nginx.
+# Copy to /etc/systemd/system/cogmaps-web.service, fill in the "..." and run:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now cogmaps-web
+# Build the web interface first (cd frontend && npm ci && npm run build): the API
+# serves frontend/dist. Secrets and settings come from the .env file of the
+# working directory (see .env.example).
+[Unit]
+Description=CogMaps web app
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+User=...
+Group=...
+WorkingDirectory=...
+# Always one worker: sessions, job queues and the embedding model live in the process.
+# Listens on localhost only: nginx, in front, serves HTTPS.
+Environment=COGMAPS_HOST=127.0.0.1
+Environment=COGMAPS_PORT=8000
+ExecStart=.../venv/bin/python -m cogmaps.api
+Restart=on-failure
+RestartSec=5
+# Running jobs (ingestions, builds) are marked failed when the process stops: give
+# requests in flight time to end on a restart.
+TimeoutStopSec=30
+StandardOutput=append:.../cogmaps-web.log
+StandardError=append:.../cogmaps-web.log
+
+[Install]
+WantedBy=multi-user.target

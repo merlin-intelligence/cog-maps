@@ -1,8 +1,7 @@
 """Process-wide shared resources: models, job stores and job runners.
 
 One instance per server process (per argument tuple), shared by every session
-and user. Replaces ``st.cache_resource`` so that any front end (Streamlit
-today, the FastAPI app tomorrow) and the job runners use the same instances.
+and user. The API and the job runners use the same instances.
 """
 from __future__ import annotations
 

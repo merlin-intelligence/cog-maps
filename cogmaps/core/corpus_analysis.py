@@ -6,7 +6,7 @@ extract human-readable keywords per cluster — embeddings give semantic structu
 TF-IDF gives labels for it.
 
 This module is UI-agnostic — it returns plain dataclasses / DataFrames / numpy arrays,
-leaving the Streamlit page to handle rendering. It mirrors the workflow originally
+leaving the web interface to handle rendering. It mirrors the workflow originally
 prototyped in ``corpus_analysis.ipynb``.
 """
 from __future__ import annotations

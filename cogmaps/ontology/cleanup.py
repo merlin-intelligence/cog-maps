@@ -4,7 +4,7 @@ A collection can have several ontologies (see
 :func:`cogmaps.ontology.olaf_config.ontology_id_for`), deleted one by one or all
 at once.
 
-Used by the Manage page (``pages/7_Manage.py``):
+Used by the Manage page (``cogmaps/services/manage.py``):
   - deleting an ontology never touches the Qdrant collection it was built from,
   - but deleting a Qdrant collection *does* cascade to delete its ontology —
     an ontology is meaningless without the source chunks it was extracted
@@ -124,16 +124,6 @@ def delete_ontologies_for_collection(collection: str, qdrant_host: str, qdrant_p
     if delete_blueprint(collection):
         messages.append("Domain blueprint removed.")
     return messages
-
-
-def list_seed_ids() -> list[str]:
-    """Global seed ontology ids currently loaded in Oxigraph (``urn:olaf:seed:{id}``).
-
-    Seeds are shared across every ontology in the store — not scoped to any
-    one Qdrant collection. Returns an empty list (rather than raising) when
-    Oxigraph is unreachable, same reasoning as :func:`ontology_ids_for`.
-    """
-    return seed_ids_from(list_all_graphs())
 
 
 def delete_seed(seed_id: str, qdrant_host: str, qdrant_port: int) -> list[str]:

@@ -44,7 +44,6 @@ ENABLE_OCR = os.getenv("ENABLE_OCR", "false").lower() == "true"
 
 # ── Graph exploration ──
 MAX_CHUNKS = 100
-MAX_CHUNKS_FOR_CONTEXT = 30
 # eigenmind Supported Diversity: number of chunks picked, and the MILP time
 # limit in seconds. explore() runs on every Chat question, so the limit is kept
 # well below eigenmind's 10 s default; on timeout the solver still returns its
@@ -111,8 +110,8 @@ DOMAIN_PROFILES_DIR = os.path.join("user_data", "ontology", "domain_profiles")
 DEFAULT_OXIGRAPH_URL = "http://localhost:7878"
 
 # ── Visualization ──
-# Matches the app's own light/cream theme (cogmaps/ui/styles.py's :root
-# palette) instead of pyvis's black-background default, so the graph tabs
+# Matches the app's own light/cream theme (frontend/src/index.css) instead of
+# pyvis's black-background default, so the graph tabs
 # don't look like a foreign embed inside an otherwise light UI.
 GRAPH_BG_COLOR = "#faf6f0"
 GRAPH_TEXT_COLOR = "#2a1f18"
@@ -129,8 +128,8 @@ DOCUMENT_COLORS = [
     "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
     "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
 ]
-# Drawn from the app's brand palette (cogmaps/ui/styles.py), matching the
-# spectral_attention/semantic_bridge/supported_diversity badge hues.
+# Drawn from the app's brand palette: the
+# spectral_attention/semantic_bridge/supported_diversity hues.
 METHOD_COLORS = {
     "spectral_attention":  "#9a6010",
     "semantic_bridge":     "#2e6b3a",
@@ -165,8 +164,8 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
-# Where Streamlit reads its secrets: the user-level file, overridden by the
-# project-level one. Read here as plain TOML so no front end needs Streamlit.
+# Where the former Streamlit app read its secrets: the user-level file, overridden
+# by the project-level one. Read as plain TOML, for deployments not yet on ``.env``.
 _LEGACY_SECRETS_PATHS = (
     Path.home() / ".streamlit" / "secrets.toml",
     Path(".streamlit") / "secrets.toml",
@@ -238,7 +237,7 @@ def max_analysis_documents() -> int:
 
     Reconstructing full text + embedding for every document in a collection —
     needed for wordcloud/clustering/similarity — can exhaust memory on the
-    shared Streamlit process for a very large corpus. Above this cap, a
+    shared server process for a very large corpus. Above this cap, a
     deterministic random sample is analyzed instead (see
     ``QdrantStore.all_documents``). Override via the ``MAX_ANALYSIS_DOCUMENTS``
     env var.
@@ -361,7 +360,7 @@ def domain_profiles_dir() -> str:
 
 
 def llm_provider() -> str:
-    """Active LLM backend for the Chat page: 'ollama' (local) or 'scaleway' (cloud).
+    """Active LLM backend for the Ask page: 'ollama' (local) or 'scaleway' (cloud).
 
     Defaults to 'scaleway' so the original cloud behaviour is preserved when unset.
     """

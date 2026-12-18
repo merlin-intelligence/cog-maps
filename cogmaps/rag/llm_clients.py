@@ -295,7 +295,7 @@ class OllamaClient(_LiteLLMClient):
     """Client for a local Ollama server, via litellm's ``ollama_chat`` provider.
 
     Exposes the same ``chat(system_prompt, user_content)`` interface as
-    :class:`ScalewayClient`, so the Chat page stays provider-agnostic. No API key
+    :class:`ScalewayClient`, so the Ask page stays provider-agnostic. No API key
     is required — generation happens entirely on the local machine. Unlike
     :class:`ScalewayClient`, no ``max_tokens``/``temperature`` are forced, so
     Ollama keeps using each model's own defaults.

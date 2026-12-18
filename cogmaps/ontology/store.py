@@ -90,8 +90,8 @@ class OntologyJobStore:
 
     def _fail_orphans(self, conn) -> None:
         """Mark failed the pending or running jobs whose process stopped (a restart or a
-        crash), so they don't hang forever; jobs another live process runs (the Streamlit
-        app and the API share this database) are left alone. See :mod:`cogmaps.jobs.owner`."""
+        crash), so they don't hang forever; jobs another live process runs (two servers
+        sharing this database) are left alone. See :mod:`cogmaps.jobs.owner`."""
         fail_orphaned_jobs(conn, "ontology_jobs", "ontology_job_logs", datetime.now().isoformat())
 
     def _checked(self) -> None:

@@ -40,7 +40,7 @@ class EmbeddingModel:
         self._model = SentenceTransformer(model_name, device=self.device)
         logger.info("Embedding model ready (dim=%d)", self._model.get_sentence_embedding_dimension())
         # Serializes inference when this instance is shared across threads (e.g.
-        # the Streamlit cache_resource instance reused by both a chat request and
+        # the process-wide instance of cogmaps.services.resources, reused by both a chat request and
         # a background ingestion job) — avoids two concurrent forward passes on
         # the same GPU model instead of relying on implicit CUDA serialization.
         self._lock = threading.Lock()

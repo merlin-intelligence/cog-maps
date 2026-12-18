@@ -14,8 +14,6 @@ export type Section = {
   title: string
   description: string
   icon: LucideIcon
-  /** False while the section still lives in the Streamlit app (migration phase 2). */
-  available: boolean
   /** Whether it calls the language model: the header then shows which one, to change it. */
   usesLlm: boolean
 }
@@ -32,7 +30,6 @@ export const sectionGroups: SectionGroup[] = [
         description:
           'Build your corpus from uploaded documents: PDF, Word, Excel, PowerPoint, CSV, text and Markdown.',
         icon: FolderInput,
-        available: true,
         usesLlm: false,
       },
       {
@@ -40,7 +37,6 @@ export const sectionGroups: SectionGroup[] = [
         title: 'Analyse corpus',
         description: 'Inventory, sizes, topics and near-duplicates across a collection.',
         icon: BarChart3,
-        available: true,
         usesLlm: false,
       },
     ],
@@ -53,7 +49,6 @@ export const sectionGroups: SectionGroup[] = [
         title: 'Ask',
         description: 'Ask questions over your corpus with hybrid graph and similarity retrieval.',
         icon: MessagesSquare,
-        available: true,
         usesLlm: true,
       },
       {
@@ -61,7 +56,6 @@ export const sectionGroups: SectionGroup[] = [
         title: 'Explore graphs',
         description: 'Visualise the knowledge graph around a question.',
         icon: Network,
-        available: true,
         usesLlm: false,
       },
     ],
@@ -72,9 +66,8 @@ export const sectionGroups: SectionGroup[] = [
       {
         path: '/ontology/explore',
         title: 'Explore ontology',
-        description: 'Browse ontologies, ask them questions, run SPARQL queries, load seeds.',
+        description: 'Browse ontologies, ask them questions and run SPARQL queries.',
         icon: Boxes,
-        available: true,
         usesLlm: true,
       },
       {
@@ -82,7 +75,6 @@ export const sectionGroups: SectionGroup[] = [
         title: 'Build ontology',
         description: 'Build, merge, edit and reason over OWL ontologies from your documents.',
         icon: Workflow,
-        available: true,
         usesLlm: true,
       },
     ],
@@ -93,9 +85,8 @@ export const sectionGroups: SectionGroup[] = [
       {
         path: '/manage',
         title: 'Manage',
-        description: 'Review and delete collections, documents, ontologies and seeds.',
+        description: 'Review and delete collections, documents and ontologies; load and delete seeds.',
         icon: Settings2,
-        available: true,
         usesLlm: false,
       },
     ],

@@ -1,4 +1,4 @@
-"""Exploring a collection as a graph: what the Graph Explorer page shows and lets download.
+"""Exploring a collection as a graph: what the Explore graphs page shows and lets download.
 
 Framework-independent. :func:`explore` runs :class:`~cogmaps.graph.explorer.GraphExplorer`
 and returns its data along with the files it wrote, read into memory: a front end can

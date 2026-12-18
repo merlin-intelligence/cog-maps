@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import tempfile
 from collections.abc import Iterator
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from cogmaps.config import MAX_CONTEXT_CHARS
@@ -12,13 +11,6 @@ from cogmaps.qdrant.store import QdrantStore
 
 if TYPE_CHECKING:
     from cogmaps.core.embeddings import EmbeddingModel
-
-
-@dataclass
-class AnswerResult:
-    """Result of :func:`answer_question`: the LLM answer plus the chunks used as context."""
-    answer: str
-    retrieved: list[dict] = field(default_factory=list)
 
 
 def retrieve_context(
@@ -46,7 +38,7 @@ def retrieve_context(
 
     # 2. Graph retrieval (spectral_attention/semantic_bridge/supported_diversity)
     # — only ranked_chunks is used below, so skip pyvis HTML/Excel rendering
-    # (render_artifacts=False) that the Graph Explorer page needs but a chat answer doesn't.
+    # (render_artifacts=False) that the Explore graphs page needs but a chat answer doesn't.
     with tempfile.TemporaryDirectory() as tmp_dir:
         explorer = GraphExplorer(nlp, store=store, embedder=embedder)
         artifacts = explorer.explore(collection, prompt, output_dir=tmp_dir, render_artifacts=False)
@@ -131,18 +123,3 @@ def stream_answer(llm_client, prompt: str, retrieved: list[dict], record=None) -
     return llm_client.chat_stream(
         system_prompt=ANSWER_SYSTEM_PROMPT, user_content=_answer_request(prompt, retrieved), record=record,
     )
-
-
-def answer_question(
-    store: QdrantStore,
-    embedder: EmbeddingModel,
-    nlp,
-    llm_client,
-    collection: str,
-    prompt: str,
-    num_similar: int,
-    num_graph: int,
-) -> AnswerResult:
-    """Retrieve context (:func:`retrieve_context`) and generate an answer (:func:`generate_answer`)."""
-    retrieved = retrieve_context(store, embedder, nlp, collection, prompt, num_similar, num_graph)
-    return AnswerResult(answer=generate_answer(llm_client, prompt, retrieved), retrieved=retrieved)

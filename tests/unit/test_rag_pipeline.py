@@ -1,10 +1,16 @@
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 
 from cogmaps.graph.explorer import ExplorerArtifacts
-from cogmaps.rag.pipeline import answer_question
-from cogmaps.ui.styles import badge
+from cogmaps.rag.pipeline import generate_answer, retrieve_context
+
+
+def answer_question(*, store, embedder, nlp, llm_client, collection, prompt, num_similar, num_graph):
+    """What the Ask page does: retrieve the context, then answer from it."""
+    retrieved = retrieve_context(store, embedder, nlp, collection, prompt, num_similar, num_graph)
+    return SimpleNamespace(answer=generate_answer(llm_client, prompt, retrieved), retrieved=retrieved)
 
 
 def test_answer_question_with_eigenmind_labels():
@@ -73,18 +79,6 @@ def test_answer_question_with_eigenmind_labels():
     assert c2["methods"] == ["semantic_bridge", "supported_diversity"]
     assert c2["source_type"] == "Graph (semantic_bridge, supported_diversity)"
 
-    # Verify badge formatting
-    b_spec = badge("spectral_attention")
-    assert "badge-spectral-attention" in b_spec
-    assert "spectral_attention" in b_spec
-
-    b_bridge = badge("semantic_bridge")
-    assert "badge-semantic-bridge" in b_bridge
-    assert "semantic_bridge" in b_bridge
-
-    b_div = badge("supported_diversity")
-    assert "badge-supported-diversity" in b_div
-    assert "supported_diversity" in b_div
 
 
 def test_overlapping_graph_chunks_do_not_use_up_num_graph():

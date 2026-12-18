@@ -472,16 +472,28 @@ Collection, ontologie et onglet dans l'URL. API sous `/api/build` (`routers/buil
 
 ## Phase 3 : bascule
 
-- [ ] Build du front en CI. Remplacer `cogmaps.service.template` par un service
-      uvicorn (port 8000, 1 worker), avec nginx devant pour le HTTPS et des timeouts
-      adaptés aux requêtes longues et au SSE.
-- [ ] Période d'observation avec Streamlit encore disponible en secours.
-- [ ] Supprimer : `streamlit_app.py`, `pages/`, `cogmaps/ui/`, `.streamlit/`, la
-      dépendance `streamlit` (dans `pyproject.toml` et `requirements.txt`), et `pyvis`
-      s'il n'est plus utilisé.
-- [ ] Mettre à jour `README.md`, `docs/ARCHITECTURE_AND_INSTALLATION_GUIDE.md`,
-      `docs/CONTRIBUTING.md` (installation de Node, commandes front) et la description
-      du paquet dans `pyproject.toml`.
+- [x] Build du front en CI (job `frontend` de `.github/workflows/ci.yml`).
+- [x] Service uvicorn (`deploy/cogmaps-web.service.template` : 127.0.0.1:8000,
+      1 worker, log `cogmaps-web.log`) et exemple nginx
+      (`deploy/nginx-cogmaps.conf.example` : HTTPS, uploads de 520 Mo, timeouts de
+      10 min, réponses streamées non bufferisées).
+- [x] ~~Période d'observation avec Streamlit en secours~~ : sautée, l'historique git
+      suffit pour revenir en arrière si besoin.
+- [x] Supprimés : `streamlit_app.py`, `pages/`, `cogmaps/ui/`,
+      `cogmaps.service.template`, la dépendance `streamlit`, le rendu pyvis des
+      ontologies (`build_pyvis_html`, utilisé seulement par Streamlit) et les tests
+      liés. `pyvis` reste : Explore graphs l'utilise. Le dossier local `.streamlit/`
+      n'est pas suivi par git ; la lecture de `.streamlit/secrets.toml` reste en
+      secours (dépréciée) tant que des déploiements n'ont pas tout passé dans `.env`.
+- [x] Ménage : fonctions que seules les pages Streamlit appelaient (`answer_question`,
+      `documents_for_date`, `save_uploads`, `api_key_for`, `ontology_sources`,
+      `list_seed_ids`…), page d'attente « soon » du front et `VITE_LEGACY_APP_URL`.
+      Le code des connecteurs Google Drive et SharePoint reste, en attendant leur
+      retour dans l'interface.
+- [x] Mettre à jour `README.md`, `docs/ARCHITECTURE_AND_INSTALLATION_GUIDE.md`
+      (lancement, sections, déploiement, passage depuis Streamlit, logs), les
+      commentaires du code, `docs/CONTRIBUTING.md` et la description du paquet dans
+      `pyproject.toml` (déjà à jour).
 
 ## Phase 4 : finitions (après la bascule)
 

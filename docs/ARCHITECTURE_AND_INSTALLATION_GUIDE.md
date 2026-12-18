@@ -2,10 +2,10 @@
 
 ## System Architecture
 
-*   **Frontend**: Streamlit multipage app (`streamlit_app.py` + `pages/`)
+*   **Web app**: FastAPI API (`cogmaps/api/`, under `/api`) serving a React + TypeScript front end (`frontend/`, built into `frontend/dist`).
 *   **Vector Database**: Qdrant (Running locally via Docker)
-*   **Embeddings**: SentenceTransformers (`intfloat/multilingual-e5-base`, 768-dim, multilingual). E5 `query:` / `passage:` prefixes are applied automatically by the wrapper in `cogmaps/core/embeddings.py`. Runs locally on CPU/CUDA/MPS, and is cached process-wide (single instance shared across all Streamlit sessions and users).
-*   **LLM Provider**: Two interchangeable backends selectable from the sidebar — **Scaleway** (Llama, Kimi, OSS models via REST API, requires `SCALEWAY_API_KEY`) or **Ollama** (fully local, no API key, no data leaves the machine)
+*   **Embeddings**: SentenceTransformers (`intfloat/multilingual-e5-base`, 768-dim, multilingual). E5 `query:` / `passage:` prefixes are applied automatically by the wrapper in `cogmaps/core/embeddings.py`. Runs locally on CPU/CUDA/MPS, and is cached process-wide (single instance shared across all sessions and users).
+*   **LLM Provider**: Two interchangeable backends, picked in the header of the pages that use one — **Scaleway** (Llama, Kimi, OSS models via REST API, requires `SCALEWAY_API_KEY`) or **Ollama** (fully local, no API key, no data leaves the machine)
 *   **Processing**: ChunkNorris (parses PDF/DOCX/XLSX/CSV/MD to markdown and chunks every format uniformly), MarkItDown (PowerPoint → markdown), NLTK (Key Concept Extraction & stopwords), SciPy/NumPy (Graph Mathematics), scikit-learn (KMeans, PCA, TF-IDF for corpus analysis), wordcloud (visual term frequency)
 *   **Async Ingestion**: jobs run in a daemon thread decoupled from the browser session (`cogmaps/jobs/`). State is persisted in `user_data/jobs.db` (SQLite, WAL mode) so the UI can reconnect to a running job after a tab closure or network interruption.
 *   **Multi-User**: per-user authentication with role support (regular users and admins). Collections are either **private** (namespaced `<user>_<collection>`, visible only to the owner) or **public** (namespaced `public_<collection>`, visible to all authenticated users, writable by admins only). Per-user OAuth token storage under `user_data/<user>/`.
@@ -16,7 +16,7 @@
 
 1.  **Python 3.10+** installed.
 2.  **Docker** and the **Docker Compose** plugin installed (for Qdrant and Oxigraph). On WSL2, Docker Engine installed directly in the Linux distribution works as well as Docker Desktop.
-3.  **Java 11+ runtime** (Optional, for the ontology reasoner on `/build ontology/`). OLAF runs the Pellet OWL reasoner as a Java subprocess — e.g. `sudo apt install default-jre-headless`. Without it, reasoning still runs the SPARQL integrity checks, but not the OWL consistency/satisfiability checks.
+3.  **Java 11+ runtime** (Optional, for the ontology reasoner on Build ontology). OLAF runs the Pellet OWL reasoner as a Java subprocess — e.g. `sudo apt install default-jre-headless`. Without it, reasoning still runs the SPARQL integrity checks, but not the OWL consistency/satisfiability checks.
 4.  **Tesseract OCR** (Optional, but recommended for processing scanned PDFs). OCR runs through ChunkNorris/PyMuPDF's integrated Tesseract — install the system Tesseract package and point `TESSDATA_PREFIX` at its `*.traineddata` files; no extra Python packages are required.
 
 ---
@@ -42,7 +42,7 @@ Install the project in editable mode (preferred — uses `pyproject.toml` and ex
 
 ```bash
 pip install -e .
-# Optional extras: gdrive, sharepoint, dev
+# Optional extras: gdrive, sharepoint (connectors not offered in the web interface for now), dev
 pip install -e ".[gdrive,sharepoint]"
 ```
 
@@ -76,13 +76,13 @@ QDRANT_PORT=6333
 # Required by docker-compose.yml — Qdrant refuses to start without it.
 # Generate with: openssl rand -hex 32
 QDRANT_API_KEY=your_generated_qdrant_api_key_here
-# Optional: cap on documents loaded by /analyze corpus/ on a large collection
+# Optional: cap on documents loaded by Analyse corpus on a large collection
 # — above this, a random sample is analyzed instead to bound memory use (default 3000)
 # MAX_ANALYSIS_DOCUMENTS=3000
-# Optional: cap on one upload to /enrich corpus/ in the web interface, all files
+# Optional: cap on one upload to Enrich corpus in the web interface, all files
 # together, in MB (default 500; nginx's client_max_body_size must allow it)
 # MAX_UPLOAD_MB=500
-# Optional: domain discovery on /build ontology/ (see Step 4)
+# Optional: domain discovery on Build ontology (see Step 4)
 # DOMAIN_DISCOVERY_MODEL=qwen3.8-27b
 # DOMAIN_PROFILES_DIR=user_data/ontology/domain_profiles
 # HF_TOKEN=...   # only if you need a gated local LLM
@@ -100,8 +100,7 @@ fallback for any secret the environment doesn't set — **environment variables
 take precedence** — and logs a deprecation warning when it does. A `[USERS]`
 table in it still bootstraps `user_data/users.json` on first run.
 
-Move these values to `.env`: support for this file will be removed along with
-Streamlit (see `docs/MIGRATION_PLAN.md`).
+Move these values to `.env`: support for this file will be removed.
 
 > **`QDRANT_API_KEY` always needs a `.env` file** — `docker-compose.yml` reads it
 > directly via shell/`.env` substitution (Docker Compose's own mechanism).
@@ -122,12 +121,12 @@ User accounts and admin roles are stored in `user_data/users.json`. The file for
 
 **Defining admins**: add the username to the `"admins"` list. Admins can create and delete public collections; regular users cannot.
 
-**Adding a user manually** (without going through the UI) — always go through `cogmaps.ui.auth.hash_password`, never hash a password yourself (it applies a per-password salt and 260k PBKDF2 iterations):
+**Adding a user manually** (without going through the UI) — always go through `cogmaps.auth.users.hash_password`, never hash a password yourself (it applies a per-password salt and 260k PBKDF2 iterations):
 
 ```bash
 python3 -c "
 import json
-from cogmaps.ui.auth import hash_password
+from cogmaps.auth.users import hash_password
 
 with open('user_data/users.json') as f:
     db = json.load(f)
@@ -146,11 +145,11 @@ with open('user_data/users.json', 'w') as f:
 
 ### Rate limiting and sessions
 
-Failed logins are throttled per username (5 attempts / 5 minutes, in-memory — resets on restart). A session is signed out automatically after 8 hours of inactivity, or manually via the **sign out** button in the sidebar.
+Failed logins are throttled per username (5 attempts / 5 minutes, in-memory — resets on restart). A session is signed out automatically after 8 hours of inactivity, or manually via **Sign out** in the account menu.
 
-### Choosing the LLM backend for `/ask/`
+### Choosing the LLM backend for Ask
 
-The Chat page can answer through either backend, picked from the **backend** toggle in the sidebar. `LLM_PROVIDER` only sets which one is selected by default on startup:
+The Ask page can answer through either backend, picked in the page header. `LLM_PROVIDER` only sets which one is selected by default on startup:
 
 - **`scaleway`** (default) — cloud generation via the Scaleway Generative APIs. Requires `SCALEWAY_API_KEY`.
 - **`ollama`** — fully local generation via an [Ollama](https://ollama.com) server. No API key, no data leaves the machine.
@@ -166,7 +165,7 @@ With **Scaleway**, an answer is capped at `CHAT_MAX_TOKENS` tokens (default 8192
 
 When **Ollama** is selected, the model dropdown is populated automatically from the models installed on the server (`ollama list`). Pull at least one first, e.g. `ollama pull qwen2.5:7b`, and make sure the server is running (`ollama serve`).
 
-*Note for Google Drive*: Upload your `client_secrets.json` or `service_account.json` directly through the app interface when prompted. The OAuth token is then cached at `user_data/<user>/gdrive_token.json`.
+*Google Drive and SharePoint*: their connectors (`cogmaps/connectors/`) are not offered in the web interface for now: ingestion is by upload. The `SHAREPOINT_*` variables are only needed once they are back.
 
 ## Step 4: Launch Qdrant Vector DB (Docker)
 
@@ -178,7 +177,7 @@ docker compose up -d
 
 (With the legacy standalone binary, the command is `docker-compose up -d`.) Useful follow-ups: `docker compose ps`, `docker compose logs -f qdrant`, and `docker compose down` to stop the containers — data stays in the named volumes.
 
-This starts both `qdrant` and `oxigraph` (the RDF triplestore behind `/build ontology/`, see below) in the background. Vectors are stored persistently in the named Docker volume `qdrant_storage` (declared in `docker-compose.yml`) — not a plain folder in the repo. To back it up:
+This starts both `qdrant` and `oxigraph` (the RDF triplestore behind Build ontology, see below) in the background. Vectors are stored persistently in the named Docker volume `qdrant_storage` (declared in `docker-compose.yml`) — not a plain folder in the repo. To back it up:
 
 ```bash
 docker run --rm -v qdrant_storage:/data:ro -v "$(pwd)":/backup \
@@ -187,7 +186,7 @@ docker run --rm -v qdrant_storage:/data:ro -v "$(pwd)":/backup \
 
 `docker-compose.yml` raises Qdrant's open-file limit (`ulimits.nofile`) to 65535: with Docker's default soft limit of 1024, Qdrant fails ingestion and ontology writes with `Too many open files (os error 24)` once a few collections exist. After changing it, recreate the container with `docker compose up -d qdrant` (a plain restart keeps the old limit).
 
-### Ontology Building (`/build ontology/`) — Oxigraph + OLAF
+### Build ontology — Oxigraph + OLAF
 
 This page builds OWL/RDFS ontologies from a corpus already in Qdrant, using
 [OLAF](https://github.com/merlin-intelligence/olaf) (an MCP server exposing
@@ -200,12 +199,13 @@ ontology-CRUD tools) driven by a tool-calling LLM agent.
   pulls it from `git+https://github.com/merlin-intelligence/olaf.git`, pinned
   to a commit). There is no standalone OLAF server to run:
   `cogmaps.ontology.runner.OntologyJobRunner` spawns a fresh OLAF **stdio
-  subprocess per build job** (and the Ontology Explorer one per question), with a `config.toml`
+  subprocess per build job** (and one per question on Explore ontology), with a `config.toml`
   generated on the fly (Qdrant collection, field mapping, Oxigraph URL,
   ontology id derived from the collection name — see below).
-- **Several ontologies per collection** — the **ontology** selector at the top
-  of the page picks one of the collection's ontologies, or **+ new ontology**
-  to name another one. The default ontology's id is the sanitized collection
+- **Several ontologies per collection** — the **Ontology** selector at the top
+  of the page picks one of the collection's ontologies, or **New ontology…**
+  to name another one. The page's tabs then act on it: **Build**, **Reasoning**
+  (once it has content), **Merge** and **Copy & edit** (**Edit** on a copy). The default ontology's id is the sanitized collection
   name (`sanitize_ontology_id`), a named one's `{default id}__{sanitized name}`
   (`cogmaps.ontology.olaf_config.ontology_id_for`) — derived from the
   collection, so it stays within the collection's ownership boundary. Each
@@ -230,10 +230,10 @@ ontology-CRUD tools) driven by a tool-calling LLM agent.
   first build downloads that export (~1.1 GB) into `~/.cache/fastembed`
   (override with `FASTEMBED_CACHE_PATH`; fastembed's own default, under
   `/tmp`, would be wiped on reboot), and each build process holds its own copy of the model in
-  memory — it can't share the Streamlit process's one. OLAF only embeds a
+  memory — it can't share the web app's one. OLAF only embeds a
   concept when it *creates* it: concepts created while embedding was broken
   (e.g. before this launcher existed) stay unindexed, and re-running the
-  build won't fix them — delete the ontology from `/manage/` and rebuild.
+  build won't fix them — delete the ontology from Manage and rebuild.
   Ontologies built by an older OLAF have an `olaf_concepts_{id}` collection
   (classes only) instead: before a build, a reasoning run or a question,
   `cogmaps.ontology.seeds.ensure_ontology_index` rebuilds the missing
@@ -340,7 +340,7 @@ ontology-CRUD tools) driven by a tool-calling LLM agent.
   `ontology_check`, `ontology_infer` and `entity_delete` belong to the reasoning
   job (below), `chunk_collection_switch` is left out because the collection
   is fixed by the job's `config.toml`, and `seed_load` / `seed_select` because
-  seeds are loaded from the Ontology Explorer and selected on this page.
+  seeds are loaded from Manage and selected on this page.
   `seed_reuse`, `seed_term_get` and `property_semantic_search`
   (`SEED_TOOLS`) are added only when seeds are selected for the build.
 - **Seed ontologies** — the **seed ontologies to reuse** field selects, among
@@ -371,7 +371,7 @@ ontology-CRUD tools) driven by a tool-calling LLM agent.
 
 #### Reasoning (curation & inference)
 
-Once an ontology exists, the **🧠 Reasoning** section of `/build ontology/`
+Once an ontology has content, the **Reasoning** tab of Build ontology
 launches a background job (same runner, store and log view as builds — the
 `ontology_jobs.job_type` column tells them apart) running
 `cogmaps.ontology.reasoning_agent`, ported from OLAF's
@@ -410,15 +410,15 @@ texts). Each step can be turned off on the page:
    and the check runs again. The inferences are then written into the
    ontology, each marked `<urn:olaf:inferredBy> "pellet"` on its reification
    node, with no source chunk, replacing those of an earlier run.
-   `ontology_check` ignores them; the graph view draws them dotted
-   (**show inferences** toggle); the Ontology Explorer's search agent says
+   `ontology_check` ignores them; Explore ontology draws them dotted
+   (**inferred** filter); the Explore ontology search agent says
    when an answer rests on one.
 
 The job's result shows the changes applied, duplicate candidates, disjoint
 pairs declared, inferences materialized, and the problem counts of every check.
 
 - **Java** — Pellet needs a Java 11+ runtime on the machine running
-  Streamlit (Prerequisites). Without it the reasoner reports an error, only
+  the app (Prerequisites). Without it the reasoner reports an error, only
   the SPARQL checks run (no inconsistency/unsatisfiability, no inference), and
   the page says so. The build agent also declares disjointness while
   extracting (`disjoint_add` in `cogmaps.ontology.prompts`), when the chunks
@@ -426,20 +426,22 @@ pairs declared, inferences materialized, and the problem counts of every check.
 - **Backups** — before its first change, a run saves the ontology graph as
   Turtle under `user_data/ontology/backups/<collection>/<date>-<time>.ttl`
   (`backups/<ontology id>/` for a collection's named ontologies).
-  The **backups before reasoning** expander downloads one or restores it
+  The **Backups** section of the Reasoning tab downloads one or restores it
   (an HTTP graph-store `PUT` replacing `urn:olaf:{ontology_id}` in Oxigraph).
   Restoring does not touch OLAF's semantic index (`olaf_index_{id}`).
   Every change is also logged with its full arguments. Backups are removed
-  along with the ontology by `/manage/`.
+  along with the ontology by Manage.
 - **Concurrency** — builds and reasoning runs share the runner's single
-  worker, so they never write to the same graph at once; the reasoning launch
-  button is disabled while a job runs on the ontology.
+  worker, so they never write to the same graph at once. While a job runs on
+  an ontology, or a chat applies or undoes changes on it, no other job can
+  start on it (the page says so; the API answers 409).
 
 #### Merging two ontologies
 
-Under **+ new ontology**, *create it by merging two ontologies* merges two
-existing ontologies — of any collection the user can see, e.g. two built from
-different corpora — into the new one, a `merge` job (same runner, store and log
+The **Merge** tab merges the ontology chosen at the top with another one — of
+any collection the user can see, e.g. one built from a different corpus — into
+a new ontology of the current collection, named on the tab. The chosen ontology
+is either **the reference** (kept as it is) or **merged into the other**. It is a `merge` job (same runner, store and log
 view as builds) running `cogmaps.ontology.merging_agent`, ported from OLAF's
 [`olaf_merging_agent`](https://github.com/merlin-intelligence/olaf/tree/main/demos/olaf_merging_agent)
 demo (prompts copied in `cogmaps.ontology.merging_prompts`):
@@ -453,23 +455,23 @@ demo (prompts copied in `cogmaps.ontology.merging_prompts`):
 3. **Decide** — the LLM judges 8 entities at a time, with their definitions,
    parents and source chunks (read from each ontology's collection):
    `equivalent`, `narrower`, `broader` or `none`, with a confidence.
-4. **Merge** — decisions at or above **min confidence** (default 0.7) are
+4. **Merge** — decisions at or above **Minimum confidence** (default 0.7) are
    applied: `concept_merge` into the reference's entity, or an
    `rdfs:subClassOf` / `rdfs:subPropertyOf` link. Property correspondences are
    only applied when their domains and ranges fit.
 
 The alignment (one row per correspondence, applied or not, between the source
-URIs) is shown on the page and saved as an SSSOM TSV,
+URIs) is shown on the tab, downloadable, and saved as an SSSOM TSV,
 `user_data/ontology/<ontology>.alignment.sssom.tsv`, removed with the ontology.
 A merged ontology is not extended by builds (it has no progress through the
-chunks of either source); the page shows its merge report instead, and the
+chunks of either source); its Merge tab shows the merge report instead, and the
 reasoning — with the seeds of both sources — catches the remaining duplicates
 and fixes what the merge brought to light.
 
 #### Editing an ontology in a chat
 
-Under **+ new ontology**, *create it by editing an existing one (chat)* copies an
-ontology into the new one — an `edit` job, `ontology_import`: every triple,
+The **Copy & edit** tab copies the ontology chosen at the top into a new one,
+named on the tab — an `edit` job, `ontology_import`: every triple,
 provenance included, re-indexed for semantic search; the source is unchanged —
 then the copy is modified in a chat with `cogmaps.ontology.editing_agent`:
 
@@ -478,8 +480,8 @@ then the copy is modified in a chat with `cogmaps.ontology.editing_agent`:
   ontology's chunks can be in other collections than its own
   (`runner.chunk_collections_for` follows copies and merges back to them).
 - It cannot write: OLAF's write tools are offered as `propose_<tool>`, checked
-  against OLAF's schema and recorded with a reason. The page lists the proposals;
-  the user picks those to apply.
+  against OLAF's schema and recorded with a reason. The chat lists the proposals;
+  the user ticks those to apply, or discards them all.
 - Applied changes go through OLAF's own tools, which keep provenance and the
   semantic index in step (`concept_update` keeps the sources and re-indexes,
   `concept_merge` carries the sources over…). OLAF has no tool to change a
@@ -499,9 +501,10 @@ then the copy is modified in a chat with `cogmaps.ontology.editing_agent`:
   request can use it all before writing anything. Such an empty reply is
   retried once ("answer now"); a second one shows an explicit message in the
   chat — make the request narrower, raise `CHAT_MAX_TOKENS`, or pick another
-  model. Expect one to a few minutes per turn; the tool calls show live.
-- The conversation lives in the browser session (a reload starts a new one —
-  the job log keeps what was applied). `concept_merge` clears the materialized
+  model. Expect one to a few minutes per turn; the agent log shows the tool calls
+  as they come.
+- The conversation lives in the user's server session (at most 5 at once; a
+  server restart starts new ones — the job log keeps what was applied). `concept_merge` clears the materialized
   inferences: run the reasoning again after merges.
 
 #### Domain discovery (optional)
@@ -511,14 +514,13 @@ inferred domain, its epistemological nature (empirical, deontic,
 interdisciplinary…), and a list of *pillars* — taxonomical dimensions, each
 with a target OWL parent class, 8–12 candidate concepts and typical relations.
 
-- **Chosen per build** — the **🧬 Domain guidance** section of
-  `/build ontology/` offers three modes (default: the mode of the ontology's
-  last build, stored in the job's `options["domain_mode"]`):
-  - **none — default prompt**: the domain-neutral prompt, no discovery call;
-  - **LLM discovery**: the collection's cached blueprint is used; if there is
+- **Chosen per build** — in the **Build** tab, **Tailor the agent to the
+  domain** is off by default (the domain-neutral prompt, no discovery call).
+  Ticked, it offers two modes:
+  - **Discovered by an LLM**: the collection's cached blueprint is used; if there is
     none, one is synthesized at launch. If synthesis fails, the build
     continues with the default prompt;
-  - **written by hand**: guidelines you write, injected into the prompt as
+  - **Written by hand**: guidelines you write, injected into the prompt as
     is. Only saved text is used: with none saved, the build falls back to the
     default prompt.
 - **Discovery** — `cogmaps.ontology.domain_discovery` samples one random
@@ -527,31 +529,30 @@ with a target OWL parent class, 8–12 candidate concepts and typical relations.
   `DOMAIN_DISCOVERY_MODEL` (default `qwen3.8-27b`); `SCALEWAY_API_KEY`
   is required. Excerpts are random, so two discoveries on the same
   collection can differ.
-- **Editing** — in **LLM discovery** mode, run discovery (**🔍 discover**,
-  then **↻ re-discover**, which asks for confirmation since it replaces the
+- **Editing** — in **Discovered by an LLM** mode, run discovery (**Discover**,
+  then **Discover again**, which asks for confirmation since it replaces the
   text and your edits). The page shows the inferred domain and its nature,
   when and from how many documents it was discovered (with a warning once the
   collection's document count has changed), and the guidelines generated from
-  the pillars as markdown, editable freely: **💾 Save** stores the edited text
+  the pillars as markdown, editable freely: **Save** stores the edited text
   in the blueprint (`guidelines`), used instead of the generated one. In
-  **written by hand** mode, the editor starts from a template shaped like the
+  **Written by hand** mode, the editor starts from a template shaped like the
   generated guidelines (`cogmaps.ontology.domain_discovery.save_manual_guidelines`).
 - **Storage** — blueprints are cached as one JSON file per collection under
   `DOMAIN_PROFILES_DIR` (default `user_data/ontology/domain_profiles/`), the
   hand-written guidelines next to them (`<default ontology id>.manual.md`), both
   shared by the collection's ontologies. It is removed along with the
-  collection by the `/manage/` cleanup actions below — not when a single
+  collection by the Manage cleanup actions below — not when a single
   ontology is deleted.
 
-### Ontology Explorer (`/explore ontology/`)
+### Explore ontology
 
-Read-only access to the ontologies already built, and loading of seed
-ontologies. The **ontology** selector lists the ontologies in Oxigraph
+Read-only access to the ontologies already built. The **ontology** selector lists the ontologies in Oxigraph
 (`urn:olaf:{ontology_id}`) of the collections the user can see (same
 visibility rules as everywhere else) — labelled with the collection, plus
-the ontology's name for a named one (`collection — v2`) — with four tabs:
+the ontology's name for a named one (`collection — v2`) — with three tabs:
 
-- **❓ ask** — natural-language questions answered by a search agent
+- **Ask** — natural-language questions answered by a search agent
   (`cogmaps.ontology.search_agent`), ported from OLAF's
   [`olaf_searching_agent`](https://github.com/merlin-intelligence/olaf/tree/main/demos/olaf_searching_agent)
   demo; its system prompt (`cogmaps.ontology.search_prompts`) is copied
@@ -569,8 +570,8 @@ the ontology's name for a named one (`collection — v2`) — with four tabs:
   - the model is picked from `ONTOLOGY_TOOLCALL_MODELS` (Scaleway, through
     `litellm` like the builds — `SCALEWAY_API_KEY` required); a question is
     capped at 20 LLM ↔ tool rounds, then the agent must answer with what it has;
-  - the conversation (LLM message history) is kept in the Streamlit session,
-    one per ontology, so follow-up questions work; *new conversation* resets
+  - the conversation (LLM message history) is kept in the user's server session
+    (lost on a restart), one per ontology, so follow-up questions work; *new conversation* resets
     it. Old tool results are compacted like in a build, and a turn that fails
     midway is rolled back so the history stays usable;
   - under each answer, **evidence** shows: the part of the ontology the agent
@@ -586,14 +587,15 @@ the ontology's name for a named one (`collection — v2`) — with four tabs:
   writes an empty `owl:Ontology` declaration into a missing graph. Expect
   roughly 1–2 minutes per question, ~45 s of which is OLAF loading its
   embedding model at startup.
-- **🕸 browse** — the whole ontology as a navigable graph (reusing
-  `cogmaps.ontology.graph.build_pyvis_html`, physics-tuning panel hidden here
-  unlike the Building page) plus its raw Turtle.
-- **🔎 SPARQL query** — a free-text SPARQL field (SELECT/ASK/CONSTRUCT/DESCRIBE)
+- **Browse** — the whole ontology in the interactive explorer
+  (`cogmaps.ontology.explorer_view`), downloadable as a page, plus its raw Turtle.
+- **SPARQL** — a free-text SPARQL field (SELECT/ASK/CONSTRUCT/DESCRIBE)
   for ad-hoc queries. `cogmaps.ontology.oxigraph_client` talks straight to
   Oxigraph's SPARQL 1.1 HTTP `/query` endpoint (never `/update`).
 
-- **🌱 seeds** — the seed ontologies loaded in Oxigraph (`urn:olaf:seed:{id}`),
+Seed ontologies are managed on the Manage page (**Seeds**):
+
+- the seed ontologies loaded in Oxigraph (`urn:olaf:seed:{id}`),
   with their triple count and how many entities their semantic index holds.
   Seeds are global — shared by every user's ontologies — so **only admins**
   can load one: from an uploaded file (Turtle, RDF/XML/OWL, N-Triples, N3,
@@ -604,13 +606,13 @@ the ontology's name for a named one (`collection — v2`) — with four tabs:
   and indexes it in Qdrant — a large seed (e.g. FIBO) takes minutes. The CLI
   is used rather than the `seed_load` MCP tool because it reads local files
   and accepts URLs on internal hosts (hence admin-only). A seed loaded
-  without an index can be reindexed (`olaf index-seed <id>`). This tab is
-  shown even before any ontology is built, so seeds can be loaded first.
+  without an index can be reindexed (`olaf index-seed <id>`). Seeds can be
+  loaded before any ontology is built.
 
-Note that SPARQL — typed in this tab or written by the agent — is not scoped
+Note that SPARQL — typed in the SPARQL tab or written by the agent — is not scoped
 to the user's collections: a query naming another graph can read it.
 
-### Ontology cleanup (`/manage/`)
+### Ontology cleanup (Manage)
 
 `cogmaps.ontology.cleanup` adds three danger-zone actions to the Manage page,
 each running OLAF's own CLI drop commands as a short-lived subprocess
@@ -641,9 +643,9 @@ each running OLAF's own CLI drop commands as a short-lived subprocess
 Eigenmind is optimized to run on resource-constrained environments (e.g., 4GB RAM VMs).
 
 ### 1. Memory Management
-- **Shared Model Cache**: The SentenceTransformer is loaded once on first use via `@st.cache_resource` (see `get_embedder()` in `cogmaps/ui/components.py`) and kept resident in the Streamlit server process. The same ~300 MB instance is reused across **all sessions and all users** for search, analysis, **and background ingestion jobs** — no per-request reload, no per-job copy, so a running ingestion never doubles GPU/CPU memory usage against a concurrent chat session. Concurrent calls into the shared instance are serialized internally (a `threading.Lock` around `encode*`), so ingestion and chat queue up rather than racing. The cache is released only when the process exits (e.g. `systemctl restart cogmaps`).
-- **Ontology builds and searches**: each `/build ontology/` job, each message of the editing chat, and each question asked on `/explore ontology/`, runs OLAF in its own subprocess, which loads a second copy of the embedding model (ONNX, ~1.1 GB) for its duration — budget for it on small VMs.
-- **CLI Ingestion**: The `cogmaps-ingest` CLI is a separate, single-run process and still uses its own scoped `EmbeddingModel` (loaded at start, released at exit via `with EmbeddingModel(...)`) — there's no long-lived cache to share outside the Streamlit process.
+- **Shared Model Cache**: The SentenceTransformer is loaded once on first use (see `get_embedder()` in `cogmaps/services/resources.py`) and kept resident in the server process. The same ~300 MB instance is reused across **all sessions and all users** for search, analysis, **and background ingestion jobs** — no per-request reload, no per-job copy, so a running ingestion never doubles GPU/CPU memory usage against a concurrent chat session. Concurrent calls into the shared instance are serialized internally (a `threading.Lock` around `encode*`), so ingestion and chat queue up rather than racing. The cache is released only when the process exits (e.g. `systemctl restart cogmaps-web`).
+- **Ontology builds and searches**: each Build ontology job, each message of the editing chat, and each question asked on Explore ontology, runs OLAF in its own subprocess, which loads a second copy of the embedding model (ONNX, ~1.1 GB) for its duration — budget for it on small VMs.
+- **CLI Ingestion**: The `cogmaps-ingest` CLI is a separate, single-run process and still uses its own scoped `EmbeddingModel` (loaded at start, released at exit via `with EmbeddingModel(...)`) — there's no long-lived cache to share outside the server process.
 - **CPU-First**: By default, the app uses CPU-only PyTorch to ensure stability and avoid GPU-related memory overhead on low-end systems. CUDA / MPS are auto-detected when available.
 
 ### 2. Swap File Recommendation (Linux)
@@ -659,7 +661,7 @@ sudo swapon /swapfile
 
 ### 3. Async Ingestion & Job Persistence
 
-Ingestion jobs are decoupled from the Streamlit session thread via `cogmaps/jobs/`:
+Ingestion jobs are decoupled from the web requests via `cogmaps/jobs/`:
 
 | Component | File | Role |
 |---|---|---|
@@ -668,32 +670,41 @@ Ingestion jobs are decoupled from the Streamlit session thread via `cogmaps/jobs
 
 **Job lifecycle**: `pending` → `running` → `done` / `failed`. On server restart, any job left in `running` or `pending` is automatically marked `failed` so it does not hang indefinitely.
 
-**Reconnect**: if a user closes the tab mid-ingestion and returns, the page detects the running job for the selected collection and offers to reattach. The log is streamed incrementally (by SQLite `rowid`) so no lines are lost.
+**Reconnect**: if a user closes the tab mid-ingestion and returns, the page picks up the running job of the selected collection again. The log is streamed incrementally (by SQLite `rowid`) so no lines are lost.
 
 **Job files**: each job gets a dedicated input file at `user_data/<user>/jobs/<job_id>.txt`, cleaned up by the runner after completion.
 
 ### 4. Smart Resume Feature
 The ingestion pipeline tracks processed files by storing their filenames as metadata in Qdrant.
-- When re-running an ingestion on the same directory, Eigenmind will automatically skip files that have already been indexed.
-- Google Drive / SharePoint syncs are downloaded to a scratch directory under `downloaded_corpus/<user>/<collection>/` before ingestion. **This is not a persistent cache** — once a job finishes successfully, the downloaded copy is deleted so cloud documents don't linger in cleartext on the server disk. It's only kept around when a job fails (so you can retry without re-downloading); delete it manually once you're done retrying.
+- When files are ingested again into the same collection, Eigenmind automatically skips those already indexed.
+- Google Drive / SharePoint syncs (when these connectors are back in the interface) are downloaded to a scratch directory under `downloaded_corpus/<user>/<collection>/` before ingestion. **This is not a persistent cache** — once a job finishes successfully, the downloaded copy is deleted so cloud documents don't linger in cleartext on the server disk. It's only kept around when a job fails (so you can retry without re-downloading); delete it manually once you're done retrying.
 
 ## Step 5: Run the Application
 
+Build the web interface once (and again after each update), then start the app:
+
 ```bash
-streamlit run streamlit_app.py
+cd frontend && npm ci && npm run build && cd ..   # Node 22.12+ (24 recommended)
+python -m cogmaps.api                             # http://127.0.0.1:8000
 ```
 
-Navigate between pages from the Streamlit sidebar:
+`COGMAPS_HOST` and `COGMAPS_PORT` change the address (default `127.0.0.1:8000`).
+The session cookie is `Secure` by default, so browsers only keep it over HTTPS:
+on your own machine, without HTTPS, set `COGMAPS_COOKIE_SECURE=0`, or
+`COGMAPS_DEV=1` for development (it also signs you in as an admin guest).
+The API documentation is at `/api/docs`.
 
-| Page | Purpose |
-|---|---|
-| `pages/1_Ingest.py`         | `/enrich corpus/` - Build / extend a corpus from local dirs, Google Drive, SharePoint |
-| `pages/2_Corpus_Analysis.py`| `/analyze corpus/` - Inventory, sizes, wordcloud, embedding-based topic clustering (TF-IDF labels), pairwise semantic similarity |
-| `pages/3_Chat.py`           | `/ask/` - Hybrid RAG question answering against a selected collection |
-| `pages/4_Graph_Explorer.py` | `/explore graphs/` - Subgraph view (Spectral Attention / Semantic Bridge / Supported Diversity nodes) |
-| `pages/5_Ontology_Explorer.py` | `/explore ontology/` - Ask questions over an ontology (search agent + subgraph + source chunks), browse it graphically, run read-only SPARQL queries, load seed ontologies (admins) |
-| `pages/6_Ontology_Building.py` | `/build ontology/` - Construct an OWL/RDFS ontology from selected documents via OLAF + Oxigraph, merge two ontologies, or edit a copy of one in a chat with an agent (proposals validated by the user); reasoning |
-| `pages/7_Manage.py`         | `/manage/` - List & delete documents per ingestion date; delete collections/ontologies/seeds |
+The sections of the web interface:
+
+| Path | Section | Purpose |
+|---|---|---|
+| `/corpus/enrich`    | Enrich corpus    | Build / extend a corpus from uploaded files |
+| `/corpus/analyse`   | Analyse corpus   | Inventory, sizes, wordcloud, embedding-based topic clustering (TF-IDF labels), pairwise semantic similarity |
+| `/ask`              | Ask              | Hybrid RAG question answering against a selected collection, streamed as it is written |
+| `/graphs`           | Explore graphs   | Subgraph view (Spectral Attention / Semantic Bridge / Supported Diversity nodes) |
+| `/ontology/explore` | Explore ontology | Ask questions over an ontology (search agent + subgraph + source chunks), browse it graphically, run read-only SPARQL queries |
+| `/ontology/build`   | Build ontology   | Construct an OWL/RDFS ontology from selected documents via OLAF + Oxigraph, run reasoning and restore backups, merge two ontologies, or edit a copy of one in a chat with an agent (proposals validated by the user) |
+| `/manage`           | Manage           | List documents by name, filter them by ingestion date and delete them; delete ontologies, seeds or a whole collection |
 
 ### Collection visibility
 
@@ -704,17 +715,41 @@ Eigenmind supports two collection types with different visibility rules:
 | **Private** | `<user>_<name>` | Owner only | Owner only |
 | **Public** | `public_<name>` | All authenticated users | Admins only |
 
-**Creating a public collection**: log in as an admin, go to `/enrich corpus/`, choose *Create New*, and tick the **"Public collection"** checkbox before ingesting. The checkbox is only shown to admins.
+**Creating a public collection**: log in as an admin, go to Enrich corpus, choose **New collection**, and tick **Public: visible to every user** before ingesting. The checkbox is only shown to admins.
 
-**Reading a public collection**: any authenticated user can select it in `/analyze corpus/`, `/ask/`, and `/explore graphs/`. It appears in the dropdown with a `[public]` prefix (e.g. `[public] shared_docs`).
+**Reading a public collection**: any authenticated user can select it on every page. Collection pickers list it under **Public**, after the user's own collections.
 
-**Deleting a public collection**: only admins can delete public collections from `/manage/`. Regular users see a read-only view for public collections.
+**Deleting a public collection**: only admins can delete public collections, from Manage. Regular users see a read-only view for public collections.
 
 ### CLI ingestion (no UI)
 
 ```bash
 cogmaps-ingest directories.txt my_collection --device cpu
 ```
+
+## Step 6: Deploy on a server
+
+The app runs as one process (one worker: sessions, job queues and the embedding
+model live in it) listening on localhost, with nginx in front for HTTPS.
+
+1. **Build the web interface** on the server (`cd frontend && npm ci && npm run build`),
+   after each `git pull`. CI builds it on every push, so a green run means it builds.
+2. **Service**: copy [`deploy/cogmaps-web.service.template`](../deploy/cogmaps-web.service.template)
+   to `/etc/systemd/system/cogmaps-web.service`, fill in the user, group and paths, then
+   `sudo systemctl daemon-reload && sudo systemctl enable --now cogmaps-web`.
+3. **nginx**: start from [`deploy/nginx-cogmaps.conf.example`](../deploy/nginx-cogmaps.conf.example)
+   (server name, certificates). It allows uploads of `MAX_UPLOAD_MB` (default 500),
+   waits up to 10 minutes for long requests and passes streamed answers through
+   unbuffered. Check with `sudo nginx -t`, then `sudo systemctl reload nginx`.
+4. **Updates**: `git pull`, `pip install -e .`, rebuild the front end, then
+   `sudo systemctl restart cogmaps-web`. Jobs running at that moment (ingestions,
+   builds) are marked failed and must be restarted.
+
+**Coming from the Streamlit version.** Stop and disable the old service first
+(`sudo systemctl disable --now cogmaps`, then delete
+`/etc/systemd/system/cogmaps.service`), and close port 8501 if it was open.
+Data, accounts and `.env` are unchanged; secrets still in `.streamlit/secrets.toml`
+keep working for now but are better moved to `.env`. Every user signs in again.
 
 ---
 
@@ -725,8 +760,7 @@ Eigenmind uses Python's standard `logging` module, configured centrally in `cogm
 **Log format**
 
 ```
-2025-01-15T14:32:01  INFO      cogmaps.ui.components  Building LLM client: provider=ollama model=qwen2.5:7b
-2025-01-15T14:32:01  INFO      cogmaps.ui.components  Ollama chat: model=qwen2.5:7b prompt='what is intellectual humility?...'
+2025-01-15T14:32:01  INFO      cogmaps.rag.llm_clients  Building LLM client: provider=ollama model=qwen2.5:7b
 ```
 
 `timestamp  LEVEL     module_name  message`
@@ -735,17 +769,17 @@ Eigenmind uses Python's standard `logging` module, configured centrally in `cogm
 
 | Run mode | Where logs go |
 |---|---|
-| `streamlit run streamlit_app.py` (dev) | stderr (terminal) |
-| systemd service (`cogmaps.service`) | `streamlit.log` in the working directory |
+| `python -m cogmaps.api` (dev) | stderr (terminal) |
+| systemd service (`cogmaps-web.service`) | `cogmaps-web.log` in the working directory |
 
-When running as a systemd service, both stdout and stderr are appended to `streamlit.log`:
+When running as a systemd service, both stdout and stderr are appended to the log file:
 
 ```bash
 # Follow live
-tail -f /home/foustry/cog-maps/streamlit.log
+tail -f /path/to/cog-maps/cogmaps-web.log
 
 # Or via journalctl if StandardOutput/StandardError redirect to the journal instead
-journalctl -u cogmaps -f
+journalctl -u cogmaps-web -f
 ```
 
 **Log levels**

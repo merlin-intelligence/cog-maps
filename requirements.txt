@@ -3,7 +3,6 @@
 # Keep this file's core section in sync with pyproject.toml's `dependencies`.
 
 # ── Core ──
-streamlit
 fastapi
 uvicorn[standard]
 python-multipart

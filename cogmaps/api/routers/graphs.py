@@ -1,4 +1,4 @@
-"""Exploring a collection as a graph (the Graph Explorer page).
+"""Exploring a collection as a graph (the Explore graphs page).
 
 ``POST /api/graphs`` builds the knowledge and methods graphs around a prompt and
 returns them as data, for the front end to draw. The files the explorer also

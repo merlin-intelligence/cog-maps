@@ -124,7 +124,7 @@ def test_startup_marks_interrupted_jobs_failed(tmp_path):
 
 
 def test_jobs_of_another_live_process_are_left_running(tmp_path):
-    """The Streamlit app and the API share the database: opening it from one must
+    """Two server processes can share the database: opening it from one must
     not fail the jobs the other is running."""
     db_path = tmp_path / "jobs.db"
     store = JobStore(str(db_path))

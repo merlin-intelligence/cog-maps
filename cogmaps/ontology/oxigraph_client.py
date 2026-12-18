@@ -1,4 +1,4 @@
-"""Read-only SPARQL 1.1 client for Oxigraph, used by the Ontology Explorer page.
+"""Read-only SPARQL 1.1 client for Oxigraph, used by the Explore ontology page.
 
 Talks to Oxigraph's ``/query`` HTTP endpoint directly — no OLAF/MCP subprocess
 involved. Browsing and querying an already-built ontology needs neither the

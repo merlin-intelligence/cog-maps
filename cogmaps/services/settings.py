@@ -1,6 +1,6 @@
 """User-selectable runtime settings (LLM provider and model, embedding device).
 
-Framework-independent: the Streamlit sidebar and the web API settings both
+Framework-independent: the web API settings
 build an :class:`LLMSettings` from the user's choices and hand it to the core.
 """
 from __future__ import annotations

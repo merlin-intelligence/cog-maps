@@ -3,7 +3,7 @@
 Seeds live in Oxigraph as ``urn:olaf:seed:{id}`` named graphs, shared across
 every ontology, and are indexed for semantic search in the Qdrant collection
 ``olaf_index_seed_{id}`` (see OLAF's README, "Seeds"). They are loaded from
-the Ontology Explorer page with OLAF's ``load-seed`` CLI command
+the Manage page with OLAF's ``load-seed`` CLI command
 (:mod:`cogmaps.ontology.olaf_cli`): unlike the ``seed_load`` MCP tool, it
 reads local files and URLs on internal hosts — the page restricts it to admins.
 

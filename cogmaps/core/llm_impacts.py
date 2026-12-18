@@ -3,7 +3,7 @@
 Every ``litellm.completion`` call in the app goes through :func:`tracked_completion`,
 which times the request and estimates its impacts (energy, GWP, ADPe, PE, water)
 with EcoLogits' methodology. Estimates are handed to whichever sink is active in
-the current context — see :func:`record_llm_impacts` — so a Streamlit page (or a
+the current context — see :func:`record_llm_impacts` — so a request (or a
 background job) collects the requests it triggered without the LLM code knowing
 about the UI. ``asyncio.run``/``asyncio.to_thread`` copy the context, so calls made
 from the async agents are collected too.
@@ -107,7 +107,7 @@ def record_llm_impacts(sink: Callable[[LLMCallImpact], None]) -> Iterator[None]:
     """Send every :func:`tracked_completion` made inside this block to ``sink``.
 
     ``sink`` may be called from a worker thread (``asyncio.to_thread``), so it must
-    not touch Streamlit APIs — appending to a list is fine.
+    be thread-safe — appending to a list is fine.
     """
     token = _sink.set(sink)
     try:
@@ -314,7 +314,7 @@ async def acompletion_with_retry(
     **kwargs,
 ):
     """Async :func:`completion_with_retry`: the request runs in a worker thread, but
-    ``log`` and the waits stay on the event loop — ``log`` may touch Streamlit, and
+    ``log`` and the waits stay on the event loop — ``log`` need not be thread-safe, and
     cancelling the task cancels a pending wait."""
     kwargs = _without_sdk_retries(kwargs)
     retries = _Retries(retry, log)

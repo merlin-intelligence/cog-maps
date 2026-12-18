@@ -1,4 +1,4 @@
-/** The colours of the Streamlit page's ontology graphs (cogmaps/ontology/graph.py). */
+/** The colours of the ontology graphs: classes, individuals, focus and edges (as METHOD_COLORS in cogmaps/config.py). */
 export const ONTOLOGY_COLORS = {
   class: '#4a7fa8',
   individual: '#2e6b3a',

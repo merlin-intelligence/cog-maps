@@ -1,8 +1,8 @@
 """Multi-user accounts backed by a JSON DB on disk, independent of any front end.
 
 Every function that depends on "who is asking" takes the username as an
-argument: front ends (Streamlit today, the API tomorrow) resolve it from their
-own session and pass it in.
+argument: the API resolves it from the
+session and pass it in.
 """
 from __future__ import annotations
 

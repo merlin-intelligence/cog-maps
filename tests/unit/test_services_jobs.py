@@ -5,12 +5,12 @@ The job stores and runners are faked: these check what gets queued, not the jobs
 """
 from __future__ import annotations
 
+import io
 import os
 
 import pytest
 
 from cogmaps.services import ingest, ontology_jobs
-from cogmaps.services.settings import LLMSettings
 
 
 class _FakeStore:
@@ -75,8 +75,9 @@ def in_tmp(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_save_uploads_stays_inside_the_user_folder(in_tmp):
-    upload_dir = ingest.save_uploads("bob", "../../notes", [("../../evil.txt", b"x"), ("ok.md", b"y")])
+def test_save_upload_streams_stays_inside_the_user_folder(in_tmp):
+    files = [("../../evil.txt", io.BytesIO(b"x")), ("ok.md", io.BytesIO(b"y"))]
+    upload_dir = ingest.save_upload_streams("bob", "../../notes", files, max_bytes=10)
     root = os.path.realpath(in_tmp / "user_data" / "bob")
     assert os.path.realpath(upload_dir).startswith(root + os.sep)
     assert sorted(os.listdir(upload_dir)) == ["evil.txt", "ok.md"]
@@ -123,14 +124,6 @@ def fake_ontology_jobs(monkeypatch):
     monkeypatch.setattr(ontology_jobs, "build_seed_ids",
                         lambda _store, coll, oid: {"o1": ["fibo", "schema"], "o2": ["schema", "skos"]}.get(oid, []))
     return store, runner
-
-
-def test_api_key_for_picks_the_provider_key():
-    settings = LLMSettings(provider="scaleway", model="m", scaleway_api_key="sk", mistral_api_key="mk")
-    assert ontology_jobs.api_key_for("mistral/mistral-large", settings) == "mk"
-    assert ontology_jobs.api_key_for("qwen3", settings) == "sk"
-    assert ontology_jobs.api_key_env_for("mistral/x") == "MISTRAL_API_KEY"
-    assert ontology_jobs.api_key_env_for("qwen3") == "SCALEWAY_API_KEY"
 
 
 def test_launch_build(fake_ontology_jobs):
@@ -216,9 +209,3 @@ def test_collection_ontologies_default_first_then_graphs_then_pending(fake_ontol
     monkeypatch.setattr(ontology_jobs, "collection_ontology_ids",
                         lambda c, graphs: [f"{c}_default", f"{c}__v2"])
     assert ontology_jobs.collection_ontologies("c", []) == ["c_default", "c__v2", "c__pending"]
-
-
-def test_ontology_sources_maps_each_ontology_to_its_collection(monkeypatch):
-    monkeypatch.setattr(ontology_jobs, "collection_ontology_ids",
-                        lambda c, graphs: {"c1": ["o1", "o2"], "c2": ["o3"]}[c])
-    assert ontology_jobs.ontology_sources(["c1", "c2"], []) == {"o1": "c1", "o2": "c1", "o3": "c2"}

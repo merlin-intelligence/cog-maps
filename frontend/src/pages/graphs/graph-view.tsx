@@ -6,7 +6,7 @@ import type { GraphData } from '@/api/graphs'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 
-/** The force layouts of the Streamlit page's pyvis graphs (cogmaps/graph/explorer.py). */
+/** The force layouts of the pyvis graphs that cogmaps/graph/explorer.py exports. */
 const LAYOUTS = {
   // Up to 100 chunks: a compact layout.
   knowledge: {
@@ -88,7 +88,7 @@ export function GraphView({ data, layout, edgeColor, label, selected, onSelect }
         id: i,
         from: edge.source,
         to: edge.target,
-        // As on the Streamlit page: the knowledge graph's edges are as thick as their
+        // As in the exported graphs: the knowledge graph's edges are as thick as their
         // similarity; the methods graph's are scaled, so their differences show.
         ...(edge.weight === null || edge.weight === undefined
           ? {}

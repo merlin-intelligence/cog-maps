@@ -17,8 +17,8 @@ which this agent then modifies through a chat on the building page:
     done here: its source chunks are read, the relation deleted, the new one
     added with the same chunks (and the old one put back if that fails).
 
-The conversation (:class:`EditConversation`) lives in the page's session state,
-so follow-ups work across Streamlit reruns although each message spawns its own
+The conversation (:class:`EditConversation`) lives in the user's session
+(:mod:`cogmaps.services.ontology_editing`), so follow-ups work although each message spawns its own
 OLAF subprocess, as with the search agent (:mod:`cogmaps.ontology.search_agent`).
 """
 from __future__ import annotations

@@ -12,20 +12,9 @@ from cogmaps.config import model_provider
 from cogmaps.ontology.olaf_config import collection_ontology_ids, sanitize_ontology_id
 from cogmaps.ontology.runner import build_seed_ids
 from cogmaps.services.resources import ontology_job_runner, ontology_job_store
-from cogmaps.services.settings import LLMSettings
 
 # Job types, with their display names.
 JOB_KINDS = {"build": "ontology build", "merge": "merge", "edit": "copy", "reasoning": "reasoning"}
-
-
-def api_key_env_for(model: str) -> str:
-    """The environment variable holding the API key ``model`` needs."""
-    return "MISTRAL_API_KEY" if model_provider(model) == "mistral" else "SCALEWAY_API_KEY"
-
-
-def api_key_for(model: str, settings: LLMSettings) -> str:
-    """The API key ``model`` needs, from the user's LLM settings (empty if not set)."""
-    return settings.mistral_api_key if model_provider(model) == "mistral" else settings.scaleway_api_key
 
 
 def collection_ontologies(qdrant_collection: str, graphs: list[str]) -> list[str]:
@@ -39,14 +28,6 @@ def collection_ontologies(qdrant_collection: str, graphs: list[str]) -> list[str
         *collection_ontology_ids(qdrant_collection, graphs),
         *ontology_job_store().ontology_ids_for(qdrant_collection),
     ]))
-
-
-def ontology_sources(visible_collections: list[str], graphs: list[str]) -> dict[str, str]:
-    """Ontology id → its collection, for every ontology of the given (visible) collections.
-
-    These are the ontologies a merge or a copy-to-edit can start from.
-    """
-    return {oid: qname for qname in visible_collections for oid in collection_ontology_ids(qname, graphs)}
 
 
 def _submit(qdrant_host: str, qdrant_port: int, **job) -> str:

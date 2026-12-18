@@ -124,8 +124,8 @@ def unsupported_uploads(filenames: Iterable[str]) -> list[str]:
 def save_upload_streams(
     username: str, collection_name: str, files: Iterable[tuple[str, BinaryIO]], max_bytes: int,
 ) -> str:
-    """Like :func:`save_uploads`, from file objects copied in chunks, up to ``max_bytes``
-    in all: past that, the files written by this call are removed and ``too_large`` raised.
+    """Copy uploaded ``(filename, file object)`` pairs, in chunks, to the user's upload folder
+    for a collection, and return that folder; at most ``max_bytes`` in all: past that, the files written by this call are removed and ``too_large`` raised.
     """
     upload_dir = _user_dir(username, "uploads", safe_path_component(collection_name))
     written: list[str] = []
@@ -160,18 +160,6 @@ def history_content(username: str, qdrant_collection: str) -> bytes | None:
     except OSError:
         return None
     return content if content.strip() else None
-
-
-def save_uploads(username: str, collection_name: str, files: Iterable[tuple[str, bytes]]) -> str:
-    """Write uploaded ``(filename, content)`` pairs to the user's upload folder for a collection.
-
-    Returns that folder, to pass to :func:`submit_ingestion_job`.
-    """
-    upload_dir = _user_dir(username, "uploads", safe_path_component(collection_name))
-    for name, content in files:
-        with open(os.path.join(upload_dir, safe_upload_filename(name)), "wb") as fh:
-            fh.write(content)
-    return upload_dir
 
 
 def download_dir_for(username: str, collection_name: str) -> str:

@@ -124,6 +124,6 @@ def test_injected_embedder_scope_does_not_release_it():
     with ing._embedder_scope(log=lambda _m: None) as embedder:
         assert embedder is shared
     assert shared.released is False, (
-        "an injected (shared, cache_resource-owned) embedder must never be "
+        "an injected (shared, process-wide) embedder must never be "
         "released by the Ingester — only an embedder it created itself"
     )

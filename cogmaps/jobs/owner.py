@@ -1,6 +1,6 @@
 """Which process owns a background job, and whether that process still runs.
 
-The Streamlit app and the API can run at the same time on the same ``user_data/``,
+Several server processes can run at the same time on the same ``user_data/``,
 each with its own job queues. A job store must then tell a job interrupted by a
 crash or a restart (to mark failed) from one another live process is running.
 Each job records its owner; a pending or running job whose owner is gone is

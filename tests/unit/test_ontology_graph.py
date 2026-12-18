@@ -1,7 +1,7 @@
-"""Unit tests for cogmaps.ontology.graph.build_pyvis_html: Turtle -> navigable pyvis graph."""
+"""Unit tests for cogmaps.ontology.graph: Turtle -> classes, individuals and edges to draw."""
 from __future__ import annotations
 
-from cogmaps.ontology.graph import HIGHLIGHT_COLOR, build_pyvis_html, extract_subgraph
+from cogmaps.ontology.graph import extract_subgraph, ontology_graph
 
 _TTL = """
 @prefix : <http://olaf.local/ontology#> .
@@ -23,60 +23,36 @@ _TTL = """
 """
 
 
-def test_build_pyvis_html_writes_a_file(tmp_path):
-    out = tmp_path / "graph.html"
-    result = build_pyvis_html(_TTL, str(out))
-    assert result == str(out)
-    assert out.exists()
+def _labels(graph) -> set[str]:
+    return {n.label for n in graph.nodes}
 
 
-def test_build_pyvis_html_includes_class_and_property_labels(tmp_path):
-    out = tmp_path / "graph.html"
-    build_pyvis_html(_TTL, str(out))
-    content = out.read_text(encoding="utf-8")
-    assert "Vehicle" in content
-    assert "Car" in content
-    assert "Engine" in content
-    assert "hasEngine" in content
-    assert "subClassOf" in content
+def _edges(graph) -> set[tuple[str, str, str, str]]:
+    local = {n.id: n.label for n in graph.nodes}
+    return {(local.get(e.source, e.source), e.label, local.get(e.target, e.target), e.kind) for e in graph.edges}
 
 
-def test_build_pyvis_html_surfaces_source_chunk_in_tooltip(tmp_path):
-    out = tmp_path / "graph.html"
-    build_pyvis_html(_TTL, str(out))
-    content = out.read_text(encoding="utf-8")
-    assert "chunk-42" in content
+def test_ontology_graph_has_classes_individuals_and_edges():
+    graph = ontology_graph(_TTL)
+    kinds = {n.label: n.kind for n in graph.nodes}
+    assert kinds["Vehicle"] == kinds["Car"] == kinds["Engine"] == "class"
+    assert kinds["Tesla Model 3"] == "individual"
+    edges = _edges(graph)
+    assert ("Car", "subClassOf", "Vehicle", "subclass") in edges
+    assert ("Car", "hasEngine", "Engine", "relation") in edges
 
 
-def test_build_pyvis_html_shows_physics_controls_by_default(tmp_path):
-    out = tmp_path / "graph.html"
-    build_pyvis_html(_TTL, str(out))
-    content = out.read_text(encoding="utf-8")
-    assert '"configure": {"enabled": true' in content
+def test_ontology_graph_surfaces_source_chunk_in_details():
+    car = next(n for n in ontology_graph(_TTL).nodes if n.label == "Car")
+    assert any("chunk-42" in line for line in car.details)
 
 
-def test_build_pyvis_html_can_hide_physics_controls(tmp_path):
-    out = tmp_path / "graph.html"
-    build_pyvis_html(_TTL, str(out), show_physics_controls=False)
-    content = out.read_text(encoding="utf-8")
-    assert '"configure": {"enabled": false' in content
+def test_ontology_graph_handles_empty_ontology():
+    graph = ontology_graph("")
+    assert graph.nodes == [] and graph.edges == []
 
 
-def test_build_pyvis_html_matches_body_background_to_avoid_blank_chrome(tmp_path):
-    out = tmp_path / "graph.html"
-    build_pyvis_html(_TTL, str(out))
-    content = out.read_text(encoding="utf-8")
-    assert "html,body{margin:0;padding:0;background:#faf6f0;}" in content
-    assert ".card{background:#faf6f0 !important;border:none !important;}" in content
-
-
-def test_build_pyvis_html_handles_empty_ontology(tmp_path):
-    out = tmp_path / "empty.html"
-    build_pyvis_html("", str(out))
-    assert out.exists()
-
-
-def test_build_pyvis_html_renders_schema_domain_range_edges_and_external_parents(tmp_path):
+def test_ontology_graph_renders_schema_domain_range_edges_and_external_parents():
     ttl = """
     @prefix : <http://olaf.local/ontology#> .
     @prefix seed: <http://example.org/ontology#> .
@@ -98,25 +74,19 @@ def test_build_pyvis_html_renders_schema_domain_range_edges_and_external_parents
         rdfs:domain :TreasuryBond ;
         rdfs:range :Yield .
     """
-    out = tmp_path / "schema_graph.html"
-    build_pyvis_html(ttl, str(out))
-    content = out.read_text(encoding="utf-8")
-
-    # Parent seed class should be included as a node
-    assert "Asset" in content
-    assert "Treasury Bond" in content
-    assert "Yield" in content
-
-    # Schema-level domain/range edge and subClassOf edge should exist
-    assert "hasYield" in content
-    assert "subClassOf" in content
-
-    # SKOS definition and alt label should appear in tooltip
-    assert "A sovereign bond issued by the Treasury." in content
-    assert "alt: T-Bond" in content
+    graph = ontology_graph(ttl)
+    # The parent seed class is drawn as a node.
+    assert {"Asset", "Treasury Bond", "Yield"} <= _labels(graph)
+    edges = _edges(graph)
+    assert ("Treasury Bond", "hasYield", "Yield", "relation") in edges
+    assert ("Treasury Bond", "subClassOf", "Asset", "subclass") in edges
+    bond = next(n for n in graph.nodes if n.label == "Treasury Bond")
+    details = "\n".join(bond.details)
+    assert "A sovereign bond issued by the Treasury." in details
+    assert "alt: T-Bond" in details
 
 
-def test_build_pyvis_html_does_not_draw_owl_thing_as_a_node(tmp_path):
+def test_ontology_graph_does_not_draw_owl_thing_as_a_node():
     ttl = """
     @prefix : <http://olaf.local/ontology#> .
     @prefix owl: <http://www.w3.org/2002/07/owl#> .
@@ -125,12 +95,15 @@ def test_build_pyvis_html_does_not_draw_owl_thing_as_a_node(tmp_path):
     :Root a owl:Class ; rdfs:label "Root" ; rdfs:subClassOf owl:Thing .
     :rel a owl:ObjectProperty ; rdfs:label "rel" ; rdfs:domain :Root ; rdfs:range rdfs:Resource .
     """
-    out = tmp_path / "builtins.html"
-    build_pyvis_html(ttl, str(out))
-    content = out.read_text(encoding="utf-8")
-    assert "Root" in content
-    assert "owl#Thing" not in content
-    assert "rdf-schema#Resource" not in content
+    graph = ontology_graph(ttl)
+    ids = {n.id for n in graph.nodes} | {e.target for e in graph.edges}
+    assert "Root" in _labels(graph)
+    assert not any(i.endswith(("owl#Thing", "rdf-schema#Resource")) for i in ids)
+
+
+def test_ontology_graph_highlights_focus_nodes():
+    graph = ontology_graph(_TTL, highlight={"http://olaf.local/ontology#Car"})
+    assert [n.label for n in graph.nodes if n.highlighted] == ["Car"]
 
 
 # ── extract_subgraph: the part of the ontology an answer is about ─────────────
@@ -200,25 +173,16 @@ def test_extract_subgraph_brings_in_a_focus_property_domain_and_range():
     assert {"Car", "Engine", "hasEngine"} <= _subjects(sub)
 
 
-def test_extract_subgraph_keeps_provenance_for_the_tooltip(tmp_path):
+def test_extract_subgraph_keeps_provenance_for_the_tooltip():
     sub, _ = extract_subgraph(_CHAIN_TTL, ["http://olaf.local/ontology#Car"], neighbors=False)
-    out = tmp_path / "sub.html"
-    build_pyvis_html(sub, str(out))
-    assert "chunk-42" in out.read_text(encoding="utf-8")
+    car = next(n for n in ontology_graph(sub).nodes if n.label == "Car")
+    assert any("chunk-42" in line for line in car.details)
 
 
 def test_extract_subgraph_with_no_focus_is_empty():
     sub, focus = extract_subgraph(_CHAIN_TTL, [])
     assert focus == set()
     assert _subjects(sub) == set()
-
-
-def test_build_pyvis_html_highlights_focus_nodes(tmp_path):
-    out = tmp_path / "hl.html"
-    build_pyvis_html(_TTL, str(out), highlight={"http://olaf.local/ontology#Car"})
-    content = out.read_text(encoding="utf-8")
-    assert HIGHLIGHT_COLOR in content
-    assert content.count('"borderWidth": 4') == 1
 
 
 _INFERRED_TTL = """
@@ -236,24 +200,19 @@ ex:Car rdfs:subClassOf ex:Artefact .
 """
 
 
-def test_build_pyvis_html_draws_inferred_edges_dotted(tmp_path):
-    out = tmp_path / "graph.html"
-    build_pyvis_html(_INFERRED_TTL, str(out))
-    html = out.read_text(encoding="utf-8")
-    assert html.count('"label": "subClassOf (inferred)"') == 1
-    assert html.count('"label": "subClassOf"') == 2
+def test_ontology_graph_marks_inferred_edges():
+    edges = _edges(ontology_graph(_INFERRED_TTL))
+    assert ("Car", "subClassOf", "Artefact", "inferred") in edges
+    assert ("Car", "subClassOf", "Vehicle", "subclass") in edges
+    assert ("Vehicle", "subClassOf", "Artefact", "subclass") in edges
 
 
-def test_build_pyvis_html_can_hide_inferred_edges(tmp_path):
-    out = tmp_path / "graph.html"
-    build_pyvis_html(_INFERRED_TTL, str(out), show_inferred=False)
-    html = out.read_text(encoding="utf-8")
-    assert "(inferred)" not in html
-    assert html.count('"label": "subClassOf"') == 2
+def test_ontology_graph_can_hide_inferred_edges():
+    edges = _edges(ontology_graph(_INFERRED_TTL, show_inferred=False))
+    assert not any(kind == "inferred" for *_, kind in edges)
+    assert len(edges) == 2
 
 
-def test_extract_subgraph_keeps_inferred_marks(tmp_path):
+def test_extract_subgraph_keeps_inferred_marks():
     sub, _ = extract_subgraph(_INFERRED_TTL, ["http://olaf.local/ontology#Car"])
-    out = tmp_path / "graph.html"
-    build_pyvis_html(sub, str(out))
-    assert "subClassOf (inferred)" in out.read_text(encoding="utf-8")
+    assert any(e.kind == "inferred" for e in ontology_graph(sub).edges)

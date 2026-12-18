@@ -4,7 +4,6 @@ import { Link } from 'react-router'
 import { useMe } from '@/api/queries'
 import { sectionGroups } from '@/app/sections'
 import { PageHeader } from '@/components/page-header'
-import { Badge } from '@/components/ui/badge'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 export function HomePage() {
@@ -38,11 +37,6 @@ export function HomePage() {
                       <div className="min-w-0 flex-1 space-y-1">
                         <CardTitle className="flex items-center gap-2">
                           {section.title}
-                          {section.available ? null : (
-                            <Badge variant="outline" className="font-mono text-[0.6rem] uppercase">
-                              soon
-                            </Badge>
-                          )}
                           <ArrowRight
                             className="ml-auto size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
                             aria-hidden

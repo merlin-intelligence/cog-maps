@@ -12,7 +12,6 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
@@ -60,11 +59,6 @@ export function AppSidebar() {
                         <span>{section.title}</span>
                       </NavLink>
                     </SidebarMenuButton>
-                    {section.available ? null : (
-                      <SidebarMenuBadge className="font-mono text-[0.6rem] uppercase tracking-wider text-muted-foreground">
-                        soon
-                      </SidebarMenuBadge>
-                    )}
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>

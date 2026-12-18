@@ -1,0 +1,37 @@
+# nginx in front of the CogMaps web app: HTTPS, uploads, long requests.
+# Copy to /etc/nginx/sites-available/cogmaps, set server_name and the certificate
+# paths (e.g. from certbot), link it into sites-enabled, then: sudo nginx -t && sudo systemctl reload nginx
+
+server {
+    listen 80;
+    server_name cogmaps.example.org;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name cogmaps.example.org;
+
+    ssl_certificate     /etc/letsencrypt/live/cogmaps.example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/cogmaps.example.org/privkey.pem;
+
+    # Uploads to Enrich corpus and seed files: at least MAX_UPLOAD_MB (default 500), plus room.
+    client_max_body_size 520m;
+
+    # The web app (cogmaps-web.service).
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        # The app reads the scheme (secure cookies, redirects) from these.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Answers that stream (Ask) say so themselves
+        # (X-Accel-Buffering: no); some requests take minutes (domain discovery,
+        # graph computation, uploads).
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        proxy_request_buffering off;
+    }
+}

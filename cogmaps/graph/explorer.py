@@ -1,6 +1,6 @@
 """Graph-based RAG pipeline.
 
-:class:`GraphExplorer` builds the artifacts shown by the Graph Explorer page:
+:class:`GraphExplorer` builds the artifacts shown by the Explore graphs page:
 the graphs (as data, and as HTML), eigenvalues and their plot, ranked chunks,
 Excel export. Does NOT call the LLM.
 """
@@ -299,7 +299,7 @@ _PROMPT_NODE_ID = -1
 
 
 class GraphExplorer:
-    """Build the artifacts shown by the Graph Explorer page (HTMLs, plot, ranking, Excel)."""
+    """Build the artifacts shown by the Explore graphs page (HTMLs, plot, ranking, Excel)."""
 
     def __init__(
         self,
@@ -324,7 +324,7 @@ class GraphExplorer:
 
         Pass ``render_artifacts=False`` to skip the two pyvis HTML renders and
         the Excel export — only ``ranked_chunks``/``summary_text`` are computed.
-        Used by the Chat page's hybrid RAG retrieval (:mod:`cogmaps.rag.pipeline`),
+        Used by the Ask page's hybrid RAG retrieval (:mod:`cogmaps.rag.pipeline`),
         which only reads ``ranked_chunks`` and has no use for a full pyvis render
         (with 1000 physics-stabilization iterations) or an Excel export on every
         single question.

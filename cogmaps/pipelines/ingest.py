@@ -101,7 +101,7 @@ class Ingester:
         # to index" (both 0) apart from "every attempted file errored out".
         self.files_attempted = 0
         self.files_failed = 0
-        # If an embedder is injected (e.g. from a Streamlit cache_resource), reuse it
+        # If an embedder is injected (e.g. the process-wide one of cogmaps.services.resources), reuse it
         # without taking ownership — caller controls its lifecycle.
         self._injected_embedder = embedder
 

@@ -62,7 +62,7 @@ class JobRunner:
 
         self.store.set_status(job_id, "running")
 
-        # Reuse the same process-wide embedder the Chat/Graph Explorer pages use
+        # Reuse the same process-wide embedder the Ask and Explore graphs pages use
         # (see cogmaps.services.resources) instead of loading a second copy of the model
         # for this job — avoids doubling GPU memory usage when ingestion and chat
         # run concurrently. EmbeddingModel serializes concurrent calls internally.
