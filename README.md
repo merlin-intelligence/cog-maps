@@ -3,7 +3,7 @@ The software is licensed under MIT.
 The CogMaps and Merlin Intelligence names, logos and branding are not covered by the MIT license and may not be used without permission.
 # cog-maps - /accelerate clarity/
 
-CogMaps is a sophisticated knowledge management and exploration application: a FastAPI back end and a React web interface. It leverages a local Vector Database (Qdrant via Docker) and advanced AI models to ingest, map, and query your proprietary document corpus. LLM generation supports two interchangeable backends: **Scaleway** (cloud, Llama / Kimi / OSS models) and **Ollama** (fully local, no data leaves the machine).
+CogMaps is a sophisticated knowledge management and exploration application: a FastAPI back end and a React web interface. It leverages a local Vector Database (Qdrant via Docker) and advanced AI models to ingest, map, and query your proprietary document corpus. LLM generation supports three interchangeable backends: **Scaleway** and **Mistral** (cloud APIs) and **Ollama** (fully local, no data leaves the machine).
 
 ## Core Features
 
@@ -20,8 +20,10 @@ CogMaps is a sophisticated knowledge management and exploration application: a F
 
 3. **Advanced Question Answering (Ask)**
    - Hybrid Retrieval-Augmented Generation (RAG) using both standard semantic similarity and the graph-selected chunks above.
-   - **Scaleway** backend: Llama 3.3, Kimi 2.5, OpenAI OSS 120B via cloud API (requires `SCALEWAY_API_KEY`).
-   - **Ollama** backend: any locally installed model (e.g. `qwen2.5:7b`), fully on-premise. Pick the backend and model from the header of the pages that use one.
+   - **Scaleway** backend: GLM, Qwen, DeepSeek, Gemma… via cloud API (requires `SCALEWAY_API_KEY`; the list is `SCALEWAY_MODELS` in `cogmaps/config.py`).
+   - **Mistral** backend: Mistral's own API (requires `MISTRAL_API_KEY`).
+   - **Ollama** backend: any locally installed model (e.g. `qwen2.5:7b`), fully on-premise.
+   - Pick the backend and model from the header of the pages that use one.
 
 4. **Corpus Analysis (Analyse corpus)**
    - Document inventory by type, character-length distribution, and a TF-IDF-stopworded wordcloud.
@@ -50,7 +52,7 @@ CogMaps is a sophisticated knowledge management and exploration application: a F
 
 ## Getting Started
 
-Please refer to the [Architecture and Installation Guide](docs/ARCHITECTURE_AND_INSTALLATION_GUIDE.md) for detailed instructions on deploying the Qdrant database, installing dependencies, and configuring API keys.
+See the [installation and operations guide](docs/INSTALLATION.md) to install dependencies, configure API keys, start Qdrant and Oxigraph, run and deploy the app. How the ontology features work inside is in [docs/ONTOLOGY.md](docs/ONTOLOGY.md).
 
 ## Project layout
 
@@ -104,7 +106,7 @@ python -m cogmaps.api         # http://127.0.0.1:8000, API docs at /api/docs
 On your own machine, without HTTPS, start it with `COGMAPS_COOKIE_SECURE=0`
 (or `COGMAPS_DEV=1`, which also signs you in as an admin guest) so the
 browser keeps the session cookie. On a server, run it as a systemd service
-behind nginx: see [deployment](docs/ARCHITECTURE_AND_INSTALLATION_GUIDE.md#step-6-deploy-on-a-server).
+behind nginx: see [deployment](docs/INSTALLATION.md#step-6-deploy-on-a-server).
 
 Accounts come from `user_data/users.json`. Without any
 account the web interface refuses access, unless `COGMAPS_DEV=1` (development only:

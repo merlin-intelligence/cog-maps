@@ -1,4 +1,4 @@
-# Contributing to Eigenmind
+# Contributing to CogMaps
 
 Thanks for your interest in contributing! This project is open source, and we welcome any kind of contribution: bug fixes, new features, documentation improvements, refactoring, or simple suggestions. Every improvement, no matter how small, is appreciated.
 
@@ -96,7 +96,7 @@ gh pr create --base main --title "(feat:auth) Add SSO login" --body "Closes #42"
 
 ### 5. Wait for review from the code owners
 
-The code owners listed in [CODEOWNERS](github/CODEOWNERS) will be automatically requested for review. Please be patient — reviewers will look at correctness, tests, style, and overall fit.
+Request a review from the code owners. Please be patient — reviewers will look at correctness, tests, style, and overall fit.
 
 ### 6. Iterate, then clean up
 
@@ -183,7 +183,7 @@ If a PR is still a work in progress, mark it as a **draft** so reviewers know it
 
 ### Code style and linting
 
-We use [Ruff](https://docs.astral.sh/ruff/) as both linter and formatter. Its configuration lives in [`pyproject.toml`](pyproject.toml) under the `[tool.ruff]` sections — any contributor who installs the dev dependencies gets the same rules.
+We use [Ruff](https://docs.astral.sh/ruff/) as both linter and formatter. Its configuration lives in [`pyproject.toml`](../pyproject.toml) under the `[tool.ruff]` sections — any contributor who installs the dev dependencies gets the same rules.
 
 #### Installation
 

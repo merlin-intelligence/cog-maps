@@ -490,7 +490,7 @@ Collection, ontologie et onglet dans l'URL. API sous `/api/build` (`routers/buil
       `list_seed_ids`…), page d'attente « soon » du front et `VITE_LEGACY_APP_URL`.
       Le code des connecteurs Google Drive et SharePoint reste, en attendant leur
       retour dans l'interface.
-- [x] Mettre à jour `README.md`, `docs/ARCHITECTURE_AND_INSTALLATION_GUIDE.md`
+- [x] Mettre à jour `README.md`, le guide d'installation (depuis coupé en `docs/INSTALLATION.md` et `docs/ONTOLOGY.md`)
       (lancement, sections, déploiement, passage depuis Streamlit, logs), les
       commentaires du code, `docs/CONTRIBUTING.md` et la description du paquet dans
       `pyproject.toml` (déjà à jour).
