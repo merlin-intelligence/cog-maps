@@ -357,3 +357,67 @@ class CorpusAnalysis(BaseModel):
     near_duplicate_threshold: float
     near_duplicates: list[DuplicatePair]
     has_wordcloud: bool
+
+
+# ── Enrich corpus (ingestion) ──
+
+CollectionName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")]
+JobStatus = Literal["pending", "running", "done", "failed"]
+
+
+class IngestOptions(BaseModel):
+    # Extensions (lower case, without the dot) the upload accepts.
+    upload_extensions: list[str]
+    # Cap on one upload, all files together.
+    max_upload_mb: int
+    ocr_available: bool
+    # Admins only: create public collections.
+    can_create_public: bool
+    # Where documents are embedded (the user's settings).
+    device: str
+
+
+class IngestTarget(BaseModel):
+    """An existing collection (``collection``, its id), or a new one (``name``)."""
+
+    collection: str | None = Field(default=None, min_length=1, max_length=255)
+    name: CollectionName | None = None
+    # For a new collection: visible to everyone (admins only).
+    public: bool = False
+
+
+class ResumeRequest(BaseModel):
+    collection: str = Field(min_length=1, max_length=255)
+
+
+class IngestJob(BaseModel):
+    id: str
+    status: JobStatus
+    collection: str
+    # The collection's name as the user sees it.
+    collection_label: str
+    is_public: bool
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+    # Files processed so far, out of ``progress_total`` (0 until the files are listed).
+    progress_current: int
+    progress_total: int
+
+
+class JobLogLine(BaseModel):
+    id: int
+    message: str
+
+
+class IngestJobProgress(BaseModel):
+    job: IngestJob
+    # Log lines after the ``after`` cursor sent, oldest first: pass the last id back.
+    logs: list[JobLogLine]
+
+
+class CollectionIngestState(BaseModel):
+    collection: str
+    # The collection's latest ingestion, finished or not.
+    latest_job: IngestJob | None
+    # Whether the caller's earlier ingestions into it can be resumed.
+    resumable: bool

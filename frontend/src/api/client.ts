@@ -88,3 +88,37 @@ export function errorMessage(error: unknown): string {
   if (error instanceof TypeError) return 'The server can’t be reached. Check your connection.'
   return 'Something went wrong.'
 }
+
+/**
+ * POST a form with upload progress (which `fetch` doesn't report): same session, CSRF
+ * header and errors as {@link api}. Resolves with the JSON answer; rejects with an
+ * {@link ApiError}, a `TypeError` when the server can't be reached, or an `AbortError`.
+ */
+export function postFormWithProgress<T>(
+  path: string,
+  form: FormData,
+  { onProgress, signal }: { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal } = {},
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('POST', path)
+    request.withCredentials = true
+    request.setRequestHeader(CSRF_HEADER, csrfToken ?? '1')
+    request.responseType = 'json'
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded, event.total)
+    }
+    request.onload = () => {
+      const response = new Response(null, { status: request.status })
+      if (request.status >= 200 && request.status < 300) resolve(request.response as T)
+      else {
+        if (request.status === 401) onUnauthorized?.()
+        reject(toApiError(response, request.response))
+      }
+    }
+    request.onerror = () => reject(new TypeError('Network error'))
+    request.onabort = () => reject(new DOMException('The upload was cancelled.', 'AbortError'))
+    signal?.addEventListener('abort', () => request.abort(), { once: true })
+    request.send(form)
+  })
+}

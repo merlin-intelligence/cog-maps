@@ -246,6 +246,13 @@ def max_analysis_documents() -> int:
     return _int_env("MAX_ANALYSIS_DOCUMENTS", 3000)
 
 
+def max_upload_mb() -> int:
+    """Cap on one upload to /enrich corpus/, all files together, in MB
+    (``MAX_UPLOAD_MB``, default 500). Larger corpora: upload in several goes, or
+    (admins) ingest a server folder."""
+    return max(_int_env("MAX_UPLOAD_MB", 500), 1)
+
+
 def chat_max_tokens() -> int:
     """Token budget for one LLM reply (``CHAT_MAX_TOKENS``, default 8192).
 

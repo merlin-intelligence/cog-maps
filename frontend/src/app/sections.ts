@@ -29,9 +29,10 @@ export const sectionGroups: SectionGroup[] = [
       {
         path: '/corpus/enrich',
         title: 'Enrich corpus',
-        description: 'Build your corpus from uploaded files, local folders, Google Drive or SharePoint.',
+        description:
+          'Build your corpus from uploaded documents: PDF, Word, Excel, PowerPoint, CSV, text and Markdown.',
         icon: FolderInput,
-        available: false,
+        available: true,
         usesLlm: false,
       },
       {

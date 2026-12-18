@@ -92,6 +92,11 @@ class JobRunner:
             self.store.set_status(job_id, "failed")
             self.store.append_log(job_id, f"Fatal: {e}\n{traceback.format_exc()}")
         finally:
+            # New chunks (even from a failed job's processed files): the pages reading
+            # this process's cached listings must see them.
+            from cogmaps.services.backend import clear_collection_caches
+
+            clear_collection_caches()
             dirs_file = job["directories_file"]
             if succeeded:
                 # Only on success — a failed job keeps its downloaded source

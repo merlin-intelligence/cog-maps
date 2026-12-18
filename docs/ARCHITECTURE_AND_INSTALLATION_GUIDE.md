@@ -79,6 +79,9 @@ QDRANT_API_KEY=your_generated_qdrant_api_key_here
 # Optional: cap on documents loaded by /analyze corpus/ on a large collection
 # — above this, a random sample is analyzed instead to bound memory use (default 3000)
 # MAX_ANALYSIS_DOCUMENTS=3000
+# Optional: cap on one upload to /enrich corpus/ in the web interface, all files
+# together, in MB (default 500; nginx's client_max_body_size must allow it)
+# MAX_UPLOAD_MB=500
 # Optional: domain discovery on /build ontology/ (see Step 4)
 # DOMAIN_DISCOVERY_MODEL=qwen3.8-27b
 # DOMAIN_PROFILES_DIR=user_data/ontology/domain_profiles

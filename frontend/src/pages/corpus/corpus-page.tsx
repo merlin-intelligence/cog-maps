@@ -1,5 +1,5 @@
 import { CircleCheck, FolderOpen, ServerOff, TriangleAlert } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { errorMessage } from '@/api/client'
@@ -8,6 +8,7 @@ import { useCorpusAnalysis, wordcloudUrl, type CorpusAnalysis } from '@/api/corp
 import { CollectionPicker } from '@/components/collection-picker'
 import { EmptyState } from '@/components/empty-state'
 import { PageHeader } from '@/components/page-header'
+import { PageSection } from '@/components/page-section'
 import { StatTile } from '@/components/stat-tile'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Label } from '@/components/ui/label'
@@ -23,18 +24,6 @@ const DESCRIPTION =
 
 function defaultCollection(collections: CollectionSummary[]): string | undefined {
   return (collections.find((c) => !c.is_public) ?? collections[0])?.id
-}
-
-function Section({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="space-y-4 rounded-xl border bg-card p-5 sm:p-6">
-      <header className="space-y-1">
-        <h2 className="font-heading text-xl font-bold">{title}</h2>
-        {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
-      </header>
-      {children}
-    </section>
-  )
 }
 
 /** Documents per format, as bars with their count. */
@@ -115,7 +104,7 @@ function Analysis({ analysis }: { analysis: CorpusAnalysis }) {
         </Alert>
       ) : null}
 
-      <Section title="Inventory">
+      <PageSection title="Inventory">
         <div className="grid gap-6 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-1">
             <StatTile label="Documents" value={formatNumber(analysis.analysed)} />
@@ -123,9 +112,9 @@ function Analysis({ analysis }: { analysis: CorpusAnalysis }) {
           </div>
           <TypeBars types={analysis.types} />
         </div>
-      </Section>
+      </PageSection>
 
-      <Section title="Document sizes" note="In characters of extracted text.">
+      <PageSection title="Document sizes" note="In characters of extracted text.">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatTile label="Mean" value={formatNumber(Math.round(lengths.mean))} />
           <StatTile label="Standard deviation" value={formatNumber(Math.round(lengths.std))} />
@@ -133,17 +122,17 @@ function Analysis({ analysis }: { analysis: CorpusAnalysis }) {
           <StatTile label="Longest" value={formatNumber(Math.round(lengths.max))} />
         </div>
         <LengthChart documents={analysis.documents} mean={lengths.mean} />
-      </Section>
+      </PageSection>
 
-      <Section title="Word cloud" note="The most frequent words, French and English stop words left out.">
+      <PageSection title="Word cloud" note="The most frequent words, French and English stop words left out.">
         {analysis.has_wordcloud ? (
           <WordCloud collection={analysis.collection} />
         ) : (
           <p className="text-sm text-muted-foreground">No text to draw a word cloud from.</p>
         )}
-      </Section>
+      </PageSection>
 
-      <Section
+      <PageSection
         title="Topics"
         note="Documents clustered by meaning (k-means on their embeddings, k chosen by silhouette); each cluster named by its most characteristic words."
       >
@@ -161,9 +150,9 @@ function Analysis({ analysis }: { analysis: CorpusAnalysis }) {
             Not enough documents with an embedding to cluster: at least 3 are needed.
           </p>
         )}
-      </Section>
+      </PageSection>
 
-      <Section
+      <PageSection
         title="Near-duplicates"
         note={`Pairs of documents whose embeddings are at least ${analysis.near_duplicate_threshold} similar (cosine).`}
       >
@@ -191,7 +180,7 @@ function Analysis({ analysis }: { analysis: CorpusAnalysis }) {
             ))}
           </ul>
         )}
-      </Section>
+      </PageSection>
     </div>
   )
 }

@@ -246,7 +246,7 @@ avec la version Streamlit.
 | 2 | **/ask/** (`3_Chat.py`) ✅ | M | Appel LLM de plusieurs secondes : route `def` (threadpool) et état de chargement. **Streaming de la réponse en SSE** dès cette page si le client LLM le permet. Footer des impacts LLM, export. |
 | 3 | **/explore graphs/** (`4_Graph_Explorer.py`) ✅ | M | Calcul long. Rendu **natif** du graphe avec vis-network à partir des données (cf. phase 0). Les onglets méthodes, valeurs propres et chunks deviennent des composants. Fichiers HTML et Excel toujours téléchargeables par une route authentifiée. |
 | 4 | **/analyse corpus/** (`2_Corpus_Analysis.py`) — ✅ | M | L'API renvoie des données, les graphiques sont rendus côté front (types de documents, tailles, topics, quasi-doublons). Le nuage de mots reste une image générée côté serveur. Cache par collection. |
-| 5 | **/enrich corpus/** (`1_Ingest.py`) | L | Upload multiple avec progression (`multipart`, limites de taille). Suivi des jobs par polling (`refetchInterval` 2 s) et logs incrémentaux via `after_rowid`. Chemins locaux réservés aux admins. **Google Drive OAuth** : voir les risques. SharePoint. |
+| 5 | **/enrich corpus/** (`1_Ingest.py`) — ✅ (envoi de fichiers seulement) | L | Upload multiple avec progression (`multipart`, limites de taille). Suivi des jobs par polling (`refetchInterval` 2 s) et logs incrémentaux via `after_rowid`. Chemins locaux réservés aux admins. **Google Drive OAuth** : voir les risques. SharePoint. |
 | 6 | **/explore ontology/** (`5_Ontology_Explorer.py`) | L | Quatre onglets routés (ask, browse, SPARQL, seeds). La conversation (`SearchConversation`) est stockée côté serveur par session. Éditeur SPARQL avec coloration (CodeMirror). Explorateur d'ontologie : iframe dans un premier temps, version native en phase 4. |
 | 7 | **/build ontology/** (`6_Ontology_Building.py`) | XL | ~1 100 lignes, à découper en sous-pages : `/build`, `/merge`, `/edit`, `/reasoning`, `/backups`. Découverte de domaine et blueprint, chat d'édition avec application et annulation, sauvegardes et restauration, vue Turtle (CodeMirror en lecture seule) et vue graphe, impacts LLM rafraîchis toutes les 5 s. |
 
@@ -359,6 +359,30 @@ question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
 - Les topics demandent au moins 3 documents avec embeddings : en dessous, la section
   l'explique au lieu d'afficher un graphique vide.
 
+**5. /enrich corpus/ — ✅ faite, envoi de fichiers seulement.**
+
+- API : `GET /api/ingest/options` (formats, limite d'envoi, OCR, droits),
+  `POST /api/ingest/uploads` (multipart ; taille vérifiée sur `Content-Length` avant
+  lecture du corps, puis à l'écriture ; limite `MAX_UPLOAD_MB`, 500 Mo par défaut),
+  `POST /api/ingest/resume` (reprise depuis l'historique),
+  `GET /api/ingest/collections/{id}` (dernier job, reprise possible) et
+  `GET /api/ingest/jobs/{id}?after=` (statut et nouvelles lignes de log en une requête).
+  Écriture dans une collection : la sienne, ou une publique pour les admins ; job d'un
+  autre utilisateur : 404. Un seul job à la fois par collection (409). Logique dans
+  `cogmaps/services/ingest.py`.
+- Le runner vide les caches de lecture des collections à la fin de chaque job : les
+  autres pages voient les nouveaux documents sans attendre.
+- Front : destination (collection existante ou nouvelle, publique pour les admins),
+  dépôt de fichiers avec liste, formats refusés signalés et progression de l'envoi,
+  reprise ; suivi du job par
+  polling toutes les 2 s avec barre de progression et log ; un job en cours sur la
+  collection est repris en arrivant sur la page (identifiant dans l'URL).
+- Retirés pour simplifier (décision du 18/12) : les dossiers du serveur (chemins
+  saisis ou fichier de chemins, réservés aux admins dans Streamlit), Google Drive et
+  SharePoint. Les connecteurs (`cogmaps/connectors/`) restent dans le code ; s'ils
+  reviennent : téléchargement en job d'arrière-plan, et pour Drive le flux OAuth web
+  (voir les risques) ou un compte de service.
+
 ## Phase 3 : bascule
 
 - [ ] Build du front en CI. Remplacer `cogmaps.service.template` par un service
@@ -384,12 +408,12 @@ question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
 
 | Risque | Impact | Mesure |
 |---|---|---|
-| **Google Drive OAuth** : `connectors/gdrive.py` utilise `InstalledAppFlow.run_local_server` (ports 8080/8081), qui ouvre un navigateur **sur le serveur**. Ça ne marche que si l'app tourne en local. | Ingestion GDrive par OAuth impossible depuis un poste distant. | Passer au flux OAuth web (`google_auth_oauthlib.flow.Flow` avec une route de callback `/api/ingest/gdrive/callback`). Le mode compte de service n'est pas concerné. |
+| **Google Drive OAuth** (sans objet tant que Drive est retiré de la nouvelle interface) : `connectors/gdrive.py` utilise `InstalledAppFlow.run_local_server` (ports 8080/8081), qui ouvre un navigateur **sur le serveur**. Ça ne marche que si l'app tourne en local. | Ingestion GDrive par OAuth impossible depuis un poste distant. | Passer au flux OAuth web (`google_auth_oauthlib.flow.Flow` avec une route de callback `/api/ingest/gdrive/callback`). Le mode compte de service n'est pas concerné. |
 | État en mémoire (sessions, files de jobs, rate limit) | Perdu au redémarrage, incompatible avec plusieurs workers. | Un seul worker (D4). Les jobs ont déjà leur état en SQLite. Une session perdue oblige seulement à se reconnecter. |
 | Requêtes longues (LLM, graphes) | Timeout du proxy, UI figée. | SSE ou état de chargement, timeouts nginx relevés. Au-delà d'environ 60 s, passer l'opération en job d'arrière-plan. |
 | Contenu HTML injecté (pyvis, explorateur, Markdown des réponses LLM) | XSS. | Rendu Markdown sans HTML brut (`react-markdown` sans `rehype-raw`). Pas de `dangerouslySetInnerHTML` sur du contenu utilisateur ou LLM. HTML généré servi en iframe `sandbox`. En-tête CSP. |
 | Deux bases de code | Plus d'outillage, compétences TypeScript nécessaires. | Types API générés, CI sur les deux côtés, conventions écrites dans `CONTRIBUTING.md`. |
-| **Stores de jobs partagés pendant la cohabitation** : à leur ouverture, `JobStore` et `OntologyJobStore` passent en `failed` tout job `pending` ou `running`, en supposant un redémarrage. Si Streamlit et l'API tournent en même temps sur le même `user_data/`, le premier accès de l'API à un store (suppression dans /manage/, puis ingestion et ontologies) marque en échec un job vivant de Streamlit. | Statut faux dans Streamlit ; le garde-fou « job en cours » de /manage/ ne voit plus ce job. | En attendant : ne pas lancer de job dans Streamlit pendant qu'on supprime depuis la nouvelle interface. À corriger avant la migration de /enrich corpus/ : enregistrer le PID du processus propriétaire de chaque job et ne marquer en échec que les jobs dont le processus n'existe plus. |
+| **Stores de jobs partagés pendant la cohabitation** — ✅ corrigé | Streamlit et l'API, lancés en même temps sur le même `user_data/`, partagent les bases des jobs. | Chaque job enregistre son processus propriétaire (`cogmaps/jobs/owner.py` : PID, et sous Linux `boot_id` et heure de démarrage, contre la réutilisation d'un PID). Un job en attente ou en cours n'est passé en `failed` que si ce processus n'existe plus, à l'ouverture du store et à chaque lecture de son statut, avec une ligne de log qui l'explique. Les jobs antérieurs, sans propriétaire, restent traités comme avant. |
 | Divergence fonctionnelle pendant la migration | Une correction faite dans Streamlit est oubliée côté React. | Gel des évolutions fonctionnelles sur une page Streamlit dès que sa migration commence. |
 
 ## Ce qui ne change pas

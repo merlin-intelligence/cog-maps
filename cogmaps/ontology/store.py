@@ -12,6 +12,8 @@ import threading
 from contextlib import contextmanager
 from datetime import datetime
 
+from cogmaps.jobs.owner import current_owner, fail_orphaned_jobs
+
 _SCHEMA = """
 PRAGMA journal_mode=WAL;
 
@@ -30,7 +32,8 @@ CREATE TABLE IF NOT EXISTS ontology_jobs (
     use_domain_discovery INTEGER NOT NULL DEFAULT 0,
     job_type          TEXT NOT NULL DEFAULT 'build',
     options_json      TEXT NOT NULL DEFAULT '{}',
-    result_json       TEXT
+    result_json       TEXT,
+    owner             TEXT
 );
 
 CREATE TABLE IF NOT EXISTS ontology_job_logs (
@@ -80,12 +83,22 @@ class OntologyJobStore:
                 conn.execute("ALTER TABLE ontology_jobs ADD COLUMN options_json TEXT NOT NULL DEFAULT '{}'")
             if "result_json" not in columns:
                 conn.execute("ALTER TABLE ontology_jobs ADD COLUMN result_json TEXT")
-            # On startup, any job that was 'running' or 'pending' was interrupted
-            # by a server restart — mark them failed so they don't hang forever.
-            conn.execute(
-                "UPDATE ontology_jobs SET status='failed', updated_at=? WHERE status IN ('running', 'pending')",
-                (datetime.now().isoformat(),),
-            )
+            # ... and those created before owners were recorded, the owner column.
+            if "owner" not in columns:
+                conn.execute("ALTER TABLE ontology_jobs ADD COLUMN owner TEXT")
+            self._fail_orphans(conn)
+
+    def _fail_orphans(self, conn) -> None:
+        """Mark failed the pending or running jobs whose process stopped (a restart or a
+        crash), so they don't hang forever; jobs another live process runs (the Streamlit
+        app and the API share this database) are left alone. See :mod:`cogmaps.jobs.owner`."""
+        fail_orphaned_jobs(conn, "ontology_jobs", "ontology_job_logs", datetime.now().isoformat())
+
+    def _checked(self) -> None:
+        """Fail the orphans before reading a job's status: its process may have stopped
+        since this store opened."""
+        with self._lock, self._conn() as conn:
+            self._fail_orphans(conn)
 
     @contextmanager
     def _conn(self):
@@ -117,11 +130,12 @@ class OntologyJobStore:
             conn.execute(
                 """INSERT INTO ontology_jobs
                    (id, status, collection, ontology_id, doc_filenames_json,
-                    llm_provider, llm_model, created_at, updated_at, use_domain_discovery, job_type, options_json)
-                   VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    llm_provider, llm_model, created_at, updated_at, use_domain_discovery, job_type, options_json,
+                    owner)
+                   VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (job_id, collection, ontology_id, json.dumps(doc_filenames),
                  llm_provider, llm_model, now, now, int(use_domain_discovery), job_type,
-                 json.dumps(options or {})),
+                 json.dumps(options or {}), current_owner()),
             )
 
     def set_status(self, job_id: str, status: str) -> None:
@@ -170,6 +184,7 @@ class OntologyJobStore:
             return [json.loads(r["call_json"]) for r in rows]
 
     def get_job(self, job_id: str) -> dict | None:
+        self._checked()
         with self._conn() as conn:
             row = conn.execute("SELECT * FROM ontology_jobs WHERE id=?", (job_id,)).fetchone()
             if not row:
@@ -189,6 +204,7 @@ class OntologyJobStore:
         self, collection: str, job_type: str | None = None, ontology_id: str | None = None,
     ) -> dict | None:
         """The collection's most recent job — of ``job_type`` only, on ``ontology_id`` only, when given."""
+        self._checked()
         query = "SELECT * FROM ontology_jobs WHERE collection=?"
         params: tuple = (collection,)
         if ontology_id:
@@ -205,6 +221,7 @@ class OntologyJobStore:
 
     def has_active_job(self, collection: str, ontology_id: str | None = None) -> bool:
         """Whether a job on the collection — on ``ontology_id`` only, when given — is pending or running."""
+        self._checked()
         query = "SELECT 1 FROM ontology_jobs WHERE collection=? AND status IN ('pending', 'running')"
         params: tuple = (collection,)
         if ontology_id:
