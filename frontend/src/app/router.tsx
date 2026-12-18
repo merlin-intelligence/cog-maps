@@ -22,6 +22,9 @@ const lazyPages: Record<string, () => Promise<{ Component: ComponentType }>> = {
   '/graphs': async () => ({ Component: (await import('@/pages/graphs/graphs-page')).GraphsPage }),
   '/corpus/enrich': async () => ({ Component: (await import('@/pages/enrich/enrich-page')).EnrichPage }),
   '/corpus/analyse': async () => ({ Component: (await import('@/pages/corpus/corpus-page')).CorpusPage }),
+  '/ontology/explore': async () => ({
+    Component: (await import('@/pages/ontology/explore-page')).ExploreOntologyPage,
+  }),
 }
 
 export const routes: RouteObject[] = [

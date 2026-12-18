@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import json
 from collections.abc import Collection, Iterable
+from dataclasses import dataclass, field
 
 from pyvis.network import Network
 from rdflib import OWL, RDF, RDFS, SKOS, BNode, Graph, Literal, URIRef
@@ -320,71 +321,76 @@ def inferred_triples(g: Graph) -> set[tuple[URIRef, URIRef, URIRef]]:
     return marked - extracted
 
 
-def build_pyvis_html(
-    ttl: str,
-    output_path: str,
-    *,
-    show_physics_controls: bool = True,
-    highlight: Collection[str] = (),
-    show_inferred: bool = True,
-) -> str:
-    """Parse ``ttl`` and render a navigable pyvis graph to ``output_path``.
+@dataclass
+class OntologyNode:
+    id: str
+    label: str
+    # "class" or "individual".
+    kind: str
+    # Comment, definition, alternative labels, attribute values and source chunks, one per line.
+    details: list[str]
+    highlighted: bool
+
+
+@dataclass
+class OntologyEdge:
+    source: str
+    target: str
+    label: str
+    # "subclass" (rdfs:subClassOf), "relation" (an object property) or "inferred" (by the reasoner).
+    kind: str
+
+
+@dataclass
+class OntologyGraph:
+    nodes: list[OntologyNode] = field(default_factory=list)
+    edges: list[OntologyEdge] = field(default_factory=list)
+
+
+def ontology_graph(
+    ttl: str, *, highlight: Collection[str] = (), show_inferred: bool = True,
+) -> OntologyGraph:
+    """The classes and individuals of ``ttl``, and the edges between them, to draw.
 
     Nodes: ``owl:Class`` and ``owl:NamedIndividual`` subjects, labeled via
     ``rdfs:label`` (falling back to the URI's local name). Edges:
     ``rdfs:subClassOf`` (hierarchy) and any user-declared ``owl:ObjectProperty``
-    relation between two such nodes. Datatype property values, comments, and
-    any ``urn:olaf:extractedFrom`` source-chunk link(s) are folded into the
-    subject node's tooltip instead of becoming separate nodes.
+    relation between two such nodes, as an assertion or as its schema's domain
+    -> range. Datatype property values, comments, and any
+    ``urn:olaf:extractedFrom`` source-chunk link(s) are folded into the node's
+    details instead of becoming separate nodes.
 
-    ``show_physics_controls`` toggles vis-network's built-in physics-tuning
-    panel (sliders for gravity/spring length/etc.) below the graph — on by
-    default, off for the Ontology Explorer page.
-
-    Nodes whose URI is in ``highlight`` get a thick :data:`HIGHLIGHT_COLOR`
-    border and a larger size.
-
-    Edges materialized by the reasoner (see :func:`inferred_triples`) are drawn
-    dotted and faded, labeled "(inferred)" — or left out when ``show_inferred``
-    is False.
+    Nodes whose URI is in ``highlight`` are marked ``highlighted``. Edges
+    materialized by the reasoner (see :func:`inferred_triples`) are of kind
+    ``inferred`` — or left out when ``show_inferred`` is False.
     """
     g = Graph()
     g.parse(data=ttl, format="turtle")
     classes, individuals, object_properties, datatype_properties = _classify(g)
     nodes = classes | individuals
 
-    # Fold definitions, datatype property values, comments, and source chunk(s) into each
-    # node's tooltip.
-    tooltips: dict[URIRef, list[str]] = {n: [] for n in nodes}
+    graph = OntologyGraph()
     for n in nodes:
+        details = []
         comment = g.value(n, RDFS.comment)
         if comment:
-            tooltips[n].append(str(comment))
+            details.append(str(comment))
         definition = g.value(n, SKOS.definition)
         if definition:
-            tooltips[n].append(str(definition))
+            details.append(str(definition))
         alt_labels = list(g.objects(n, SKOS.altLabel))
         if alt_labels:
-            tooltips[n].append(f"alt: {', '.join(str(alt) for alt in alt_labels)}")
+            details.append(f"alt: {', '.join(str(alt) for alt in alt_labels)}")
         for p, o in g.predicate_objects(n):
             if p in datatype_properties:
-                tooltips[n].append(f"{_label(g, p)}: {o}")
+                details.append(f"{_label(g, p)}: {o}")
         source_chunks = [_chunk_id_from_uri(o) for o in g.objects(n, _EXTRACTED_FROM)]
         if source_chunks:
-            tooltips[n].append(f"source chunk(s): {', '.join(source_chunks)}")
-
-    net = Network(height="800px", width="100%", notebook=False, directed=True,
-                  bgcolor=GRAPH_BG_COLOR, font_color=GRAPH_TEXT_COLOR)
-
-    for n in nodes:
-        color = CLASS_COLOR if n in classes else INDIVIDUAL_COLOR
-        title = html.escape("\n".join(tooltips[n]) or _label(g, n))
-        style = (
-            {"color": {"background": color, "border": HIGHLIGHT_COLOR}, "borderWidth": 4, "size": 18}
-            if str(n) in highlight else {"color": color}
-        )
-        net.add_node(str(n), label=_label(g, n), title=title,
-                     shape="ellipse" if n in classes else "dot", **style)
+            details.append(f"source chunk(s): {', '.join(source_chunks)}")
+        graph.nodes.append(OntologyNode(
+            id=str(n), label=_label(g, n), kind="class" if n in classes else "individual",
+            details=details, highlighted=str(n) in highlight,
+        ))
 
     edges_added: set[tuple[str, str, str]] = set()
     inferred = inferred_triples(g)
@@ -395,11 +401,10 @@ def build_pyvis_html(
             return
         if (s, p, o) in inferred:
             if show_inferred:
-                net.add_edge(str(s), str(o), label=f"{label} (inferred)", **INFERRED_EDGE_STYLE)
-        elif p == RDFS.subClassOf:
-            net.add_edge(str(s), str(o), label=label, dashes=True)
+                graph.edges.append(OntologyEdge(str(s), str(o), label, "inferred"))
         else:
-            net.add_edge(str(s), str(o), label=label)
+            graph.edges.append(OntologyEdge(str(s), str(o), label,
+                                            "subclass" if p == RDFS.subClassOf else "relation"))
         edges_added.add(key)
 
     for s, o in g.subject_objects(RDFS.subClassOf):
@@ -422,8 +427,50 @@ def build_pyvis_html(
         ):
             key = (str(domain), str(range_), prop_label)
             if key not in edges_added:
-                net.add_edge(str(domain), str(range_), label=prop_label)
+                graph.edges.append(OntologyEdge(str(domain), str(range_), prop_label, "relation"))
                 edges_added.add(key)
+    return graph
+
+
+def build_pyvis_html(
+    ttl: str,
+    output_path: str,
+    *,
+    show_physics_controls: bool = True,
+    highlight: Collection[str] = (),
+    show_inferred: bool = True,
+) -> str:
+    """Parse ``ttl`` and render a navigable pyvis graph of :func:`ontology_graph` to ``output_path``.
+
+    ``show_physics_controls`` toggles vis-network's built-in physics-tuning
+    panel (sliders for gravity/spring length/etc.) below the graph — on by
+    default, off for the Ontology Explorer page.
+
+    Highlighted nodes get a thick :data:`HIGHLIGHT_COLOR` border and a larger
+    size. Subclass edges are dashed; inferred ones dotted and faded, labeled
+    "(inferred)".
+    """
+    graph = ontology_graph(ttl, highlight=highlight, show_inferred=show_inferred)
+    net = Network(height="800px", width="100%", notebook=False, directed=True,
+                  bgcolor=GRAPH_BG_COLOR, font_color=GRAPH_TEXT_COLOR)
+
+    for node in graph.nodes:
+        color = CLASS_COLOR if node.kind == "class" else INDIVIDUAL_COLOR
+        title = html.escape("\n".join(node.details) or node.label)
+        style = (
+            {"color": {"background": color, "border": HIGHLIGHT_COLOR}, "borderWidth": 4, "size": 18}
+            if node.highlighted else {"color": color}
+        )
+        net.add_node(node.id, label=node.label, title=title,
+                     shape="ellipse" if node.kind == "class" else "dot", **style)
+
+    for edge in graph.edges:
+        if edge.kind == "inferred":
+            net.add_edge(edge.source, edge.target, label=f"{edge.label} (inferred)", **INFERRED_EDGE_STYLE)
+        elif edge.kind == "subclass":
+            net.add_edge(edge.source, edge.target, label=edge.label, dashes=True)
+        else:
+            net.add_edge(edge.source, edge.target, label=edge.label)
 
     net.set_options(json.dumps(_physics_options(show_physics_controls)))
     net.save_graph(output_path)

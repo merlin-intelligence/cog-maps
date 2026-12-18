@@ -44,7 +44,7 @@ export function EigenvalueChart({ eigenvalues }: { eigenvalues: number[] }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-2xl text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {nearZero === 1
             ? 'One eigenvalue is near zero: the passages form a single connected group.'
             : `${nearZero} eigenvalues are near zero: the passages form ${nearZero} groups not linked to each other.`}{' '}

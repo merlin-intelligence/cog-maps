@@ -33,7 +33,7 @@ from cogmaps.api.schemas import (
 from cogmaps.api.sessions import Session
 from cogmaps.auth import users
 from cogmaps.qdrant.store import QdrantStore
-from cogmaps.services import backend, manage
+from cogmaps.services import backend, manage, seed_tasks
 
 router = APIRouter(tags=["collections"], responses={401: {"model": ErrorResponse}})
 
@@ -209,6 +209,8 @@ def delete_seed(
         raise ApiError(503, "oxigraph_unavailable", "Oxigraph is unreachable.")
     if seed_id not in manage.seed_ids():
         raise ApiError(404, "not_found", "Seed not found.")
+    if seed_tasks.running() is not None:
+        raise ApiError(409, "busy", "A seed is being loaded or reindexed: wait for it to finish.")
     try:
         return DeletionReport(steps=manage.delete_seed(seed_id, settings.qdrant_host, settings.qdrant_port))
     except manage.ManageError as e:

@@ -247,7 +247,7 @@ avec la version Streamlit.
 | 3 | **/explore graphs/** (`4_Graph_Explorer.py`) ✅ | M | Calcul long. Rendu **natif** du graphe avec vis-network à partir des données (cf. phase 0). Les onglets méthodes, valeurs propres et chunks deviennent des composants. Fichiers HTML et Excel toujours téléchargeables par une route authentifiée. |
 | 4 | **/analyse corpus/** (`2_Corpus_Analysis.py`) — ✅ | M | L'API renvoie des données, les graphiques sont rendus côté front (types de documents, tailles, topics, quasi-doublons). Le nuage de mots reste une image générée côté serveur. Cache par collection. |
 | 5 | **/enrich corpus/** (`1_Ingest.py`) — ✅ (envoi de fichiers seulement) | L | Upload multiple avec progression (`multipart`, limites de taille). Suivi des jobs par polling (`refetchInterval` 2 s) et logs incrémentaux via `after_rowid`. Chemins locaux réservés aux admins. **Google Drive OAuth** : voir les risques. SharePoint. |
-| 6 | **/explore ontology/** (`5_Ontology_Explorer.py`) | L | Quatre onglets routés (ask, browse, SPARQL, seeds). La conversation (`SearchConversation`) est stockée côté serveur par session. Éditeur SPARQL avec coloration (CodeMirror). Explorateur d'ontologie : iframe dans un premier temps, version native en phase 4. |
+| 6 | **/explore ontology/** (`5_Ontology_Explorer.py`) — ✅ (seeds déplacés sur /manage/) | L | Quatre onglets routés (ask, browse, SPARQL, seeds). La conversation (`SearchConversation`) est stockée côté serveur par session. Éditeur SPARQL avec coloration (CodeMirror). Explorateur d'ontologie : iframe dans un premier temps, version native en phase 4. |
 | 7 | **/build ontology/** (`6_Ontology_Building.py`) | XL | ~1 100 lignes, à découper en sous-pages : `/build`, `/merge`, `/edit`, `/reasoning`, `/backups`. Découverte de domaine et blueprint, chat d'édition avec application et annulation, sauvegardes et restauration, vue Turtle (CodeMirror en lecture seule) et vue graphe, impacts LLM rafraîchis toutes les 5 s. |
 
 Pour chaque page :
@@ -289,6 +289,7 @@ question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
     restaient orphelines, inaccessibles depuis l'interface ;
   - suppression d'une collection confirmée en tapant son nom ; collection et jour dans
     l'URL ; Qdrant injoignable signalé au lieu d'une liste vide.
+- Les descriptions sous les titres de page prennent toute la largeur (retour du 18/12).
 - Composants partagés créés : `CollectionPicker`, `DataTable` (TanStack Table v8 : tri,
   filtre, pagination), `ConfirmDialog` (saisie de confirmation, reste ouvert en cas
   d'erreur).
@@ -382,6 +383,46 @@ question sur /ask/, lancement et suivi d'une ingestion, build d'une ontologie.
   SharePoint. Les connecteurs (`cogmaps/connectors/`) restent dans le code ; s'ils
   reviennent : téléchargement en job d'arrière-plan, et pour Drive le flux OAuth web
   (voir les risques) ou un compte de service.
+
+**6. /explore ontology/ — ✅ faite ; les seeds sont passés sur /manage/.**
+
+- Trois onglets routés (`?ontology=collection/id&tab=ask|browse|sparql`), Ask par
+  défaut, dans une barre pleine largeur (retour du 18/12). Une ontologie se lit via sa collection : `GET /api/ontologies` (celles des
+  collections visibles, les siennes d'abord), puis 404 pour une collection qu'on ne voit
+  pas. Logique dans `cogmaps/services/ontologies.py` et
+  `cogmaps/services/ontology_search.py`.
+- **Ask** : conversation gardée côté serveur, par session et par ontologie (5 au plus).
+  `POST /api/ontologies/{c}/{o}/conversation` lance l'agent dans un thread et diffuse sa
+  progression en SSE (`log`, puis `done` avec le tour, ou `error`) ; fermer la page
+  n'arrête pas l'agent, sa réponse est gardée et réapparaît au retour (`GET …/conversation`,
+  interrogé toutes les 3 s tant qu'une question tourne). Une question à la fois (409),
+  `DELETE …/conversation` pour repartir de zéro. Le modèle est celui de l'en-tête, pas de
+  second choix sur la page (retour du 18/12) : `GET /api/ontology-search/model` dit s'il
+  sait appeler des outils (pas `gpt-oss-120b` ni Ollama) et si sa clé API est là, sinon
+  la page l'explique et la question est refusée (409). Impacts dans le footer
+  (`page=ontology_explorer`). Sous chaque réponse : la partie de l'ontologie utilisée,
+  dessinée **nativement** avec vis-network (`ontology_graph()` extrait de
+  `build_pyvis_html`, avec ou sans voisins directs), les chunks (cités d'abord, les
+  citations de la réponse sont cliquables) et la trace (requêtes SPARQL, appels d'outils).
+- **Browse** : l'explorateur existant servi par
+  `GET /api/ontologies/{c}/{o}/explorer` dans une iframe sandboxée (CSP `sandbox
+  allow-scripts…`, sans accès à l'origine de l'app), téléchargement de la vue interactive
+  complète en `.html` (`?download=true`, comme le bouton de Streamlit) et du Turtle,
+  ouverture dans un nouvel onglet. vis-network vient toujours du CDN dans cette page : version
+  native en phase 4.
+- **SPARQL** : `POST /api/ontologies/{c}/{o}/sparql`, lecture seule, résultats en
+  tableau (1 000 lignes au plus), booléen ou Turtle. **Plus sûr que Streamlit**, où une
+  requête lisait tout Oxigraph, ontologies des autres utilisateurs comprises : la
+  requête ne voit que le graphe de l'ontologie (`default-graph-uri` et
+  `named-graph-uri`, qui priment sur `FROM`), et `SERVICE` est refusé (Oxigraph
+  appellerait le serveur nommé). Les seeds ne peuvent pas être ajoutés au jeu de
+  données : Oxigraph 0.5 ne garde qu'une valeur quand ces paramètres sont répétés.
+  Éditeur en `textarea` (Ctrl+Entrée) ; CodeMirror reste possible plus tard.
+- **Seeds**, sur /manage/ (admins) : chargement depuis un fichier ou une URL (http(s)),
+  identifiant et format facultatifs, réindexation par seed ; tâche en arrière-plan,
+  une à la fois, suivie par polling (`/api/seeds/file`, `/api/seeds/url`,
+  `/api/seeds/{id}/reindex`, `/api/seed-tasks`) ; suppression d'un seed refusée pendant
+  une tâche (409).
 
 ## Phase 3 : bascule
 

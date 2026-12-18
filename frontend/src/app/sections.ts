@@ -74,7 +74,7 @@ export const sectionGroups: SectionGroup[] = [
         title: 'Explore ontology',
         description: 'Browse ontologies, ask them questions, run SPARQL queries, load seeds.',
         icon: Boxes,
-        available: false,
+        available: true,
         usesLlm: true,
       },
       {

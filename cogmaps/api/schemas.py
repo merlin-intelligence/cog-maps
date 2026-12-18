@@ -421,3 +421,156 @@ class CollectionIngestState(BaseModel):
     latest_job: IngestJob | None
     # Whether the caller's earlier ingestions into it can be resumed.
     resumable: bool
+
+
+# ── Explore ontology ──
+
+class OntologySummary(BaseModel):
+    collection: str
+    collection_label: str
+    is_public: bool
+    id: str
+    # "" for the collection's default ontology.
+    name: str
+
+
+class SparqlRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=20_000)
+
+
+class SparqlResult(BaseModel):
+    # table: SELECT; boolean: ASK; graph: CONSTRUCT or DESCRIBE, as Turtle.
+    kind: Literal["table", "boolean", "graph"]
+    variables: list[str] = []
+    # One {variable: {type, value, datatype?, xml:lang?}} per row, as SPARQL JSON results give them.
+    rows: list[dict[str, dict[str, str]]] = []
+    boolean: bool | None = None
+    turtle: str = ""
+    # Whether rows (or Turtle) were left out past the limit.
+    truncated: bool = False
+    max_rows: int
+
+
+class SearchModel(BaseModel):
+    """The session's model (picked in the header), as the ontology search agent would use it."""
+    model: str
+    # It can call tools, which the agent needs.
+    supported: bool
+    # Its provider's API key is configured.
+    ready: bool
+    # Why the agent can't use it; None when it can.
+    problem: str | None
+
+
+class OntologyQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+
+
+class OntologyGraphNode(BaseModel):
+    # The entity's URI.
+    id: str
+    label: str
+    kind: Literal["class", "individual"]
+    # Comment, definition, alternative labels, attribute values, source chunks.
+    details: list[str]
+    # Used by the agent for the answer.
+    highlighted: bool
+
+
+class OntologyGraphEdge(BaseModel):
+    source: str
+    target: str
+    label: str
+    # subclass: rdfs:subClassOf; relation: an object property; inferred: added by the reasoner.
+    kind: Literal["subclass", "relation", "inferred"]
+
+
+class OntologyGraphData(BaseModel):
+    nodes: list[OntologyGraphNode]
+    edges: list[OntologyGraphEdge]
+
+
+class TurnChunk(BaseModel):
+    id: str
+    filename: str
+    chunk_number: int
+    text: str
+    # Cited in the answer (else only read by the agent).
+    cited: bool
+
+
+class TurnSparqlQuery(BaseModel):
+    query: str
+    ok: bool
+    # The start of its result, or the error.
+    result: str
+
+
+class TurnToolCall(BaseModel):
+    # name(arg='value', …)
+    call: str
+    ok: bool
+
+
+class OntologyTurn(BaseModel):
+    """A question asked of an ontology, its answer, and what the agent used for it."""
+    question: str
+    # Markdown, citing chunks as [chunk <id>, doc <name>].
+    answer: str
+    model: str
+    # The URIs of the ontology's entities the agent used.
+    focus: list[str]
+    # Those entities and their direct neighbours; the entities alone. None: none used, or graph_error.
+    graph: OntologyGraphData | None
+    focus_graph: OntologyGraphData | None
+    graph_error: str | None
+    chunks: list[TurnChunk]
+    sparql_queries: list[TurnSparqlQuery]
+    tool_calls: list[TurnToolCall]
+
+
+class OntologyConversation(BaseModel):
+    turns: list[OntologyTurn]
+    # A question is being answered.
+    running: bool
+
+
+class SearchLog(BaseModel):
+    """What the agent is doing."""
+    type: Literal["log"] = "log"
+    message: str
+
+
+class SearchDone(BaseModel):
+    """The answer, with what the agent used for it."""
+    type: Literal["done"] = "done"
+    turn: OntologyTurn
+
+
+class SearchFailed(BaseModel):
+    type: Literal["error"] = "error"
+    error: ErrorDetail
+
+
+# One event of a search's stream: logs, then ``done`` or ``error``.
+SearchEvent = Annotated[SearchLog | SearchDone | SearchFailed, Field(discriminator="type")]
+
+
+class SeedUrlRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+    # Default: derived from the URL by OLAF, then it must be new. An existing id replaces that seed.
+    seed_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,64}$")
+    # Default: guessed from the Content-Type or the content.
+    format: Literal["ttl", "xml", "nt", "n3", "jsonld"] | None = None
+
+
+class SeedTask(BaseModel):
+    id: str
+    kind: Literal["load", "reindex"]
+    seed_id: str | None
+    # The file name or URL loaded ("" for a reindex).
+    source: str
+    status: Literal["running", "done", "failed"]
+    started_at: datetime.datetime
+    # OLAF's report once done, or why it failed.
+    message: str

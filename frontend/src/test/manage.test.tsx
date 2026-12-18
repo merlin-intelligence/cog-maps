@@ -203,4 +203,87 @@ describe('manage', () => {
     expect(within(table).getByText('1,200')).toBeInTheDocument()
     expect(within(table).getByRole('button', { name: 'Delete seed fibo' })).toBeInTheDocument()
   })
+
+  it('loads a seed from a URL and follows it in the background', async () => {
+    const task = {
+      id: 'task-1',
+      kind: 'load',
+      seed_id: 'schema',
+      source: 'https://schema.org/schema.ttl',
+      status: 'running',
+      started_at: '2026-12-18T10:00:00',
+      message: '',
+    }
+    let polls = 0
+    const requests = manageApi({
+      'GET /api/me': [200, { ...alice, is_admin: true }],
+      'GET /api/seeds': [200, [{ id: 'fibo', triples: 1200, indexed_entities: 300 }]],
+      'GET /api/seed-tasks': [200, null],
+      'POST /api/seeds/url': [202, task],
+      'GET /api/seed-tasks/task-1': () => {
+        polls += 1
+        return polls === 1
+          ? [200, task]
+          : [200, { ...task, status: 'done', message: 'Loaded 4,000 triples.' }]
+      },
+    })
+    renderApp('/manage')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Load a seed' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('tab', { name: 'URL' }))
+    const submit = within(dialog).getByRole('button', { name: 'Load seed' })
+    await user.type(within(dialog).getByLabelText('URL'), 'ftp://nope')
+    expect(submit).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText('URL'))
+    await user.type(within(dialog).getByLabelText('URL'), 'https://schema.org/schema.ttl')
+    const seedId = within(dialog).getByLabelText('Seed id (optional)')
+    await user.type(seedId, 'bad id!')
+    expect(seedId).toHaveAttribute('aria-invalid', 'true')
+    expect(submit).toBeDisabled()
+    await user.clear(seedId)
+    await user.type(seedId, 'fibo')
+    expect(within(dialog).getByText('Already loaded: loading replaces it.')).toBeInTheDocument()
+    await user.clear(seedId)
+    await user.type(seedId, 'schema')
+    await user.click(submit)
+
+    expect(await screen.findByText(/Loading schema…/)).toBeInTheDocument()
+    expect(requests.find((r) => r.path === '/api/seeds/url')?.body).toEqual({
+      url: 'https://schema.org/schema.ttl',
+      seed_id: 'schema',
+      format: null,
+    })
+    // Nothing else starts while it runs.
+    expect(screen.getByRole('button', { name: 'Load a seed' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Reindex seed fibo' })).toBeDisabled()
+
+    expect(await screen.findByText(/Loading schema: done/, {}, { timeout: 6000 })).toBeInTheDocument()
+    expect(screen.getByText('Loaded 4,000 triples.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reindex seed fibo' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText(/Loading schema: done/)).not.toBeInTheDocument()
+  }, 20_000)
+
+  it('shows a seed task already running after a reload', async () => {
+    const task = {
+      id: 'task-2',
+      kind: 'reindex',
+      seed_id: 'fibo',
+      source: '',
+      status: 'running',
+      started_at: '2026-12-18T10:00:00',
+      message: '',
+    }
+    manageApi({
+      'GET /api/me': [200, { ...alice, is_admin: true }],
+      'GET /api/seeds': [200, [{ id: 'fibo', triples: 1200, indexed_entities: 300 }]],
+      'GET /api/seed-tasks': [200, task],
+      'GET /api/seed-tasks/task-2': [200, task],
+    })
+    renderApp('/manage')
+    expect(await screen.findByText(/Reindexing fibo…/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Load a seed' })).toBeDisabled()
+  })
 })
